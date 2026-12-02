@@ -88,8 +88,11 @@ Edit-File $add '            findViewById(R.id.scanPairingQr).setEnabled(true);' 
 $gradle = Join-Path $Source 'app\build.gradle'
 Edit-File $gradle 'applicationId "com.limelight"' 'applicationId "cn.allagan.ocs"' 'build.gradle: applicationId -> cn.allagan.ocs'
 Edit-File $gradle '        minSdk 21' @'
-        def ocsEndpoint = project.findProperty("OCS_ENDPOINT") ?: ""
-        def ocsPubkey = project.findProperty("OCS_PUBKEY") ?: ""
+        def localProps = new Properties()
+        def localPropsFile = rootProject.file('local.properties')
+        if (localPropsFile.exists()) { localPropsFile.withInputStream { localProps.load(it) } }
+        def ocsEndpoint = localProps.getProperty('OCS_ENDPOINT') ?: project.findProperty('OCS_ENDPOINT') ?: ''
+        def ocsPubkey = localProps.getProperty('OCS_PUBKEY') ?: project.findProperty('OCS_PUBKEY') ?: ''
         buildConfigField "String", "OCS_ENDPOINT", "\"${ocsEndpoint}\""
         buildConfigField "String", "OCS_PUBKEY", "\"${ocsPubkey}\""
 
@@ -108,6 +111,7 @@ if (-not $DryRun) {
 }
 
 Write-Host "`n下一步：./gradlew assembleNonRootDebug（或 assembleNonRootRelease + 自有签名）"
+
 
 
 

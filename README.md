@@ -13,6 +13,15 @@ Moonlight for Android 的修改版：**只接管登录界面**，把「填地址
 
 地址服务的实现见主仓库 `ocs-stream/server/`。
 
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| 启动入口 | ✅ `cn.allagan.ocs.ResolverActivity`（用户码页） |
+| 解析链路 | ✅ 真机验证：`REV939TH` → `240e:34c:1922:22d1::570:47989` |
+| 最新测试包 | v0.1.2-debug（19 MB） |
+| 待办 | 首次配对 PIN 自动下发（DEC-26）、图标/主题美化 |
+
 ## 构建
 
 见 [`docs/BUILD.md`](docs/BUILD.md)。核心步骤：
@@ -31,3 +40,4 @@ gradlew.bat assembleNonRootDebug
 **GPL-3.0**。完整许可见 [`LICENSE.txt`](LICENSE.txt)，上游声明与分发义务见 [`NOTICE.md`](NOTICE.md)，修改清单见 [`docs/CHANGES.md`](docs/CHANGES.md)。
 
 > 本仓库不包含上游源码本体：按 `docs/BUILD.md` 的步骤从上游 `261201` 拉取后打补丁，可**复现**分发的 APK（除签名外）。
+

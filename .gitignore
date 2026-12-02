@@ -1,0 +1,6 @@
+upstream/
+*.apk
+*.aab
+*.jks
+*.keystore
+local.properties

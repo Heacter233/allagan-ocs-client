@@ -13,3 +13,11 @@
 **没有改动的**：串流协议、编解码、输入、音频、配对流程、`moonlight-core` JNI 全部沿用上游。
 
 协议细节见主仓库 `ocs-stream/docs/09-distribution-and-addressing.md`。
+
+## 2026-12-03 修正（v0.1.2）
+
+| 问题 | 根因 | 修法 |
+|---|---|---|
+| 装完打开仍是原版界面 | ResolverActivity 的 `<intent-filter>` 只有 `LAUNCHER` 没有 `MAIN`；PcView 仍保留 `MAIN/LAUNCHER` | 给 ResolverActivity 补 `android.intent.action.MAIN`；移除 PcView 的 MAIN 与 launcher 分类 |
+| 应用名仍显示「月光」 | 未改 label | ResolverActivity 加 `android:label="亚拉戈远程控制终端"` |
+

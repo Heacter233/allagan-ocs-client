@@ -55,7 +55,7 @@ $resolver = @'
         </activity>
 
 '@
-Edit-File $manifest '    <application' ($resolver + '    <application') 'Manifest: 注册 ResolverActivity'
+Edit-File $manifest '    </application>' ($resolver + '    </application>') 'Manifest: 注册 ResolverActivity'
 
 # 3) PcView：把解析来的地址转给它
 $pcview = Join-Path $Source 'app\src\main\java\com\limelight\PcView.java'
@@ -88,7 +88,6 @@ Edit-File $add '            findViewById(R.id.scanPairingQr).setEnabled(true);' 
 $gradle = Join-Path $Source 'app\build.gradle'
 Edit-File $gradle 'applicationId "com.limelight"' 'applicationId "cn.allagan.ocs"' 'build.gradle: applicationId -> cn.allagan.ocs'
 Edit-File $gradle '        minSdk 21' @'
-        buildFeatures { buildConfig true }
         def ocsEndpoint = project.findProperty("OCS_ENDPOINT") ?: ""
         def ocsPubkey = project.findProperty("OCS_PUBKEY") ?: ""
         buildConfigField "String", "OCS_ENDPOINT", "\"${ocsEndpoint}\""
@@ -109,4 +108,6 @@ if (-not $DryRun) {
 }
 
 Write-Host "`n下一步：./gradlew assembleNonRootDebug（或 assembleNonRootRelease + 自有签名）"
+
+
 

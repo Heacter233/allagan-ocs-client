@@ -17,12 +17,12 @@ public final class Config {
     public static String resolveEndpoint(Context ctx) {
         String user = userEndpoint(ctx);
         if (!user.isEmpty()) return user;
-        String built = BuildConfig.OCS_ENDPOINT;
+        String built = com.limelight.BuildConfig.OCS_ENDPOINT;
         return (built == null || built.trim().isEmpty()) ? null : built.trim();
     }
 
     public static String publicKey() {
-        return BuildConfig.OCS_PUBKEY == null ? "" : BuildConfig.OCS_PUBKEY.trim();
+        return com.limelight.BuildConfig.OCS_PUBKEY == null ? "" : com.limelight.BuildConfig.OCS_PUBKEY.trim();
     }
 
     /** 给用户看的一句话：这个地址是哪来的。 */
@@ -33,3 +33,4 @@ public final class Config {
         return built == null ? "未配置" : "构筑者已预制链接";
     }
 }
+

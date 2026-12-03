@@ -67,6 +67,8 @@ public final class LoopbackProxy {
         }
         stop();
 
+        this.running = true;
+
         for (int[] pair : target) {
             final int localPort = pair[0];
             final int remotePort = pair[1];
@@ -98,7 +100,6 @@ public final class LoopbackProxy {
 
         this.remoteHost = host;
         this.map = target;
-        this.running = true;
     }
 
     public synchronized void stop() {

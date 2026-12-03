@@ -126,7 +126,8 @@ public class ResolverActivity extends Activity {
         int[][] tcpMap = Config.tcpMap(this);
         if (tcpMap != null) {
             try {
-                LoopbackProxy.get().start(host, tcpMap);
+                int[][] udpMap = Config.udpMap(this);
+                LoopbackProxy.get().start(host, tcpMap, udpMap);
                 targetHost = LoopbackProxy.get().localHost();
                 targetPort = 47989;
                 status.setText("已启动本机端口代理(" + targetHost + ") → " + host);

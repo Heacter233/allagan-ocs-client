@@ -54,5 +54,25 @@ public final class Config {
         String built = resolveEndpoint(ctx);
         return built == null ? "未配置" : "构筑者已预制链接";
     }
+    /** 内核 UDP 端口 → 中继公网端口（"47998=39285,47999=33634,48000=64105"）。 */
+    public static int[][] udpMap(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences("ocs", Context.MODE_PRIVATE);
+        String raw = prefs.getString("udp_map", "");
+        if (raw == null || raw.trim().isEmpty()) {
+            raw = com.limelight.BuildConfig.OCS_UDP_MAP;
+        }
+        if (raw == null || raw.trim().isEmpty()) return null;
+        int[] kernel = {47998, 47999, 48000};
+        String[] parts = raw.split(",");
+        java.util.List<int[]> list = new java.util.ArrayList<>();
+        for (int i = 0; i < parts.length && i < kernel.length; i++) {
+            String[] kv = parts[i].split("=");
+            try {
+                int pub = Integer.parseInt((kv.length > 1 ? kv[1] : kv[0]).trim());
+                list.add(new int[]{kernel[i], pub});
+            } catch (Exception ignored) {
+            }
+        }
+        return list.isEmpty() ? null : list.toArray(new int[0][]);
+    }
 }
-

@@ -119,10 +119,25 @@ public class ResolverActivity extends Activity {
     private void openPc(String host, int port, String code) {
         status.setText("已解析 " + host + ":" + port + "，正在打开…");
 
+        // 如果配置了「公网端口 ≠ 内核端口」，就在本机起回环代理，内核改连 127.0.0.2
+        String targetHost = host;
+        int targetPort = port;
+        int[][] tcpMap = Config.tcpMap(this);
+        if (tcpMap != null) {
+            try {
+                LoopbackProxy.get().start(host, tcpMap);
+                targetHost = LoopbackProxy.LOCAL_HOST;
+                targetPort = 47989;
+                status.setText("已启动本机端口代理 → " + host);
+            } catch (Exception e) {
+                status.setText("端口代理启动失败：" + e.getMessage());
+            }
+        }
+
         Intent intent = new Intent(this, PcView.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         // 让原生的「添加电脑」直接拿到地址（PcView / AddComputerManually 的 2 行补丁）
-        intent.putExtra(EXTRA_HOST, port == 47989 ? host : host + ":" + port);
+        intent.putExtra(EXTRA_HOST, targetPort == 47989 ? targetHost : targetHost + ":" + targetPort);
         startActivity(intent);
         finish();
     }

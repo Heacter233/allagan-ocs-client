@@ -11,7 +11,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [string]$Endpoint = "",
-    [string]$PublicKey = "",
+    [string]$PublicKey = ""
+    [string]$TcpMap = "",
     [switch]$DryRun
 )
 
@@ -93,8 +94,10 @@ Edit-File $gradle '        minSdk 21' @'
         if (localPropsFile.exists()) { localPropsFile.withInputStream { localProps.load(it) } }
         def ocsEndpoint = localProps.getProperty('OCS_ENDPOINT') ?: project.findProperty('OCS_ENDPOINT') ?: ''
         def ocsPubkey = localProps.getProperty('OCS_PUBKEY') ?: project.findProperty('OCS_PUBKEY') ?: ''
+        def ocsTcpMap = localProps.getProperty('OCS_TCP_MAP') ?: project.findProperty('OCS_TCP_MAP') ?: ''
         buildConfigField "String", "OCS_ENDPOINT", "\"${ocsEndpoint}\""
-        buildConfigField "String", "OCS_PUBKEY", "\"${ocsPubkey}\""
+        buildConfigField "String", "OCS_PUBKEY", "\"${ocsPubkey}\"
+        buildConfigField "String", "OCS_TCP_MAP", "\"${ocsTcpMap}\""
 
         minSdk 21
 '@ 'build.gradle: 注入 OCS_ENDPOINT / OCS_PUBKEY'
@@ -106,6 +109,7 @@ if (-not $DryRun) {
     if (Test-Path $local) { $lines = Get-Content $local | Where-Object { $_ -notmatch '^OCS_' } }
     if ($Endpoint) { $lines += "OCS_ENDPOINT=$Endpoint" }
     if ($PublicKey) { $lines += "OCS_PUBKEY=$PublicKey" }
+if ($TcpMap) { $lines += "OCS_TCP_MAP=$TcpMap" }
     Set-Content -Path $local -Value $lines -Encoding UTF8
     Write-Host "[完成] local.properties"
 }

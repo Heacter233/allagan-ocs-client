@@ -123,6 +123,8 @@ public final class LoopbackProxy {
                 try {
                     DatagramSocket s = new DatagramSocket(null);
                     s.setReuseAddress(true);
+                    s.setReceiveBufferSize(4 * 1024 * 1024);
+                    s.setSendBufferSize(4 * 1024 * 1024);
                     s.bind(new InetSocketAddress(InetAddress.getByName(candidate), localPort));
                     ds = s;
                     break;
@@ -243,6 +245,8 @@ public final class LoopbackProxy {
             if (upstream == null) {
                 try {
                     upstream = new DatagramSocket();
+                    upstream.setReceiveBufferSize(4 * 1024 * 1024);
+                    upstream.setSendBufferSize(4 * 1024 * 1024);
                     upstream.connect(InetAddress.getByName(host), remotePort);
                 } catch (Exception e) {
                     continue;

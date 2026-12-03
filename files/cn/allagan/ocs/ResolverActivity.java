@@ -13,6 +13,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.limelight.PcView;
 
@@ -126,11 +127,14 @@ public class ResolverActivity extends Activity {
         if (tcpMap != null) {
             try {
                 LoopbackProxy.get().start(host, tcpMap);
-                targetHost = LoopbackProxy.LOCAL_HOST;
+                targetHost = LoopbackProxy.get().localHost();
                 targetPort = 47989;
-                status.setText("已启动本机端口代理 → " + host);
+                status.setText("已启动本机端口代理(" + targetHost + ") → " + host);
+                Toast.makeText(this, "端口代理 " + targetHost + " → " + host, Toast.LENGTH_LONG).show();
             } catch (Exception e) {
                 status.setText("端口代理启动失败：" + e.getMessage());
+                Toast.makeText(this, "端口代理启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                return;
             }
         }
 

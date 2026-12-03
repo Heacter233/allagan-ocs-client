@@ -34,6 +34,9 @@ public final class LoopbackProxy {
     private final List<Thread> workers = new ArrayList<>();
     private volatile boolean running;
     private String remoteHost = "";
+    private String boundHost = LOCAL_HOST;
+
+    public synchronized String localHost() { return boundHost; }
     private int[][] map = DEFAULT_MAP;
 
     private LoopbackProxy() {
@@ -64,16 +67,30 @@ public final class LoopbackProxy {
         }
         stop();
 
-        InetAddress local = InetAddress.getByName(LOCAL_HOST);
         for (int[] pair : target) {
             final int localPort = pair[0];
             final int remotePort = pair[1];
-            ServerSocket ss = new ServerSocket();
-            ss.setReuseAddress(true);
-            ss.bind(new InetSocketAddress(local, localPort));
+            ServerSocket ss = null;
+            String used = LOCAL_HOST;
+            for (String candidate : new String[]{LOCAL_HOST, "127.0.0.1"}) {
+                try {
+                    ServerSocket s = new ServerSocket();
+                    s.setReuseAddress(true);
+                    s.bind(new InetSocketAddress(InetAddress.getByName(candidate), localPort));
+                    ss = s;
+                    used = candidate;
+                    break;
+                } catch (Exception ignored) {
+                }
+            }
+            if (ss == null) {
+                stop();
+                throw new IllegalStateException("本地端口 " + localPort + " 绑定失败（127.0.0.2 / 127.0.0.1 都不可用）");
+            }
+            boundHost = used;
             servers.add(ss);
-
-            Thread t = new Thread(() -> acceptLoop(ss, host, remotePort), "ocs-proxy-" + localPort);
+            final ServerSocket bound = ss;
+            Thread t = new Thread(() -> acceptLoop(bound, host, remotePort), "ocs-proxy-" + localPort);
             t.setDaemon(true);
             t.start();
             workers.add(t);

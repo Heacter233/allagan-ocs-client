@@ -110,23 +110,24 @@ public class ResolverActivity extends Activity {
         new Thread(() -> {
             try {
                 ResolverClient.Address addr = ResolverClient.resolve(endpoint, code, Config.publicKey());
-                runOnUiThread(() -> openPc(addr.host, addr.port, code));
+                runOnUiThread(() -> openPc(addr.host, addr.port, code, addr.ports));
             } catch (Exception e) {
                 runOnUiThread(() -> status.setText("解析失败：" + e.getMessage()));
             }
         }).start();
     }
 
-    private void openPc(String host, int port, String code) {
+    private void openPc(String host, int port, String code, String ports) {
         status.setText("已解析 " + host + ":" + port + "，正在打开…");
 
         // 如果配置了「公网端口 ≠ 内核端口」，就在本机起回环代理，内核改连 127.0.0.2
         String targetHost = host;
         int targetPort = port;
-        int[][] tcpMap = Config.tcpMap(this);
+        int[][] serverMap = Config.parseMap(ports);
+        int[][] tcpMap = serverMap != null ? Config.tcpPart(serverMap) : Config.tcpMap(this);
         if (tcpMap != null) {
             try {
-                int[][] udpMap = Config.udpMap(this);
+                int[][] udpMap = serverMap != null ? Config.udpPart(serverMap) : Config.udpMap(this);
                 LoopbackProxy.get().start(host, tcpMap, udpMap);
                 targetHost = LoopbackProxy.get().localHost();
                 targetPort = 47989;

@@ -75,4 +75,42 @@ public final class Config {
         }
         return list.isEmpty() ? null : list.toArray(new int[0][]);
     }
+    /** 内核端口固定顺序：TCP 三条 + UDP 三条。 */
+    public static final int[] KERNEL_PORTS = {47984, 47989, 48010, 47998, 47999, 48000};
+
+    /** 解析服务端下发的端口表（"47984=48503,…"）；缺项按恒等处理。没有则返回 null。 */
+    public static int[][] parseMap(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        int[] kernel = KERNEL_PORTS;
+        int[][] out = new int[kernel.length][];
+        for (int i = 0; i < kernel.length; i++) out[i] = new int[]{kernel[i], kernel[i]};
+
+        boolean any = false;
+        for (String part : raw.split(",")) {
+            String[] kv = part.split("=");
+            if (kv.length == 0) continue;
+            try {
+                int k = Integer.parseInt(kv[0].trim());
+                int pub = Integer.parseInt((kv.length > 1 ? kv[1] : kv[0]).trim());
+                for (int i = 0; i < kernel.length; i++) {
+                    if (kernel[i] == k) {
+                        out[i] = new int[]{k, pub};
+                        any = true;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return any ? out : null;
+    }
+
+    /** 取前三条（TCP），没有则返回 null。 */
+    public static int[][] tcpPart(int[][] all) {
+        return all == null ? null : new int[][]{all[0], all[1], all[2]};
+    }
+
+    /** 取后三条（UDP），没有则返回 null。 */
+    public static int[][] udpPart(int[][] all) {
+        return all == null ? null : new int[][]{all[3], all[4], all[5]};
+    }
 }

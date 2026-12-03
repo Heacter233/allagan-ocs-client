@@ -25,7 +25,9 @@ public final class ResolverClient {
     public static final class Address {
         public final String host;
         public final int port;
-        Address(String host, int port) { this.host = host; this.port = port; }
+        /** 公网端口表（"47984=48503,…"）；空表示用构建期映射。 */
+        public final String ports;
+        Address(String host, int port, String ports) { this.host = host; this.port = port; this.ports = ports; }
     }
 
     private ResolverClient() {}
@@ -62,7 +64,7 @@ public final class ResolverClient {
             throw new Exception("响应签名校验失败（可能被篡改）");
         }
 
-        return new Address(host, port);
+        return new Address(host, port, json.optString("ports", ""));
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

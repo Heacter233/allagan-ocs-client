@@ -9,170 +9,176 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * 本机回环代理：内核写死要连 47984/47989/48010（TCP）与 47998/47999/48000（UDP），
- * 我们让它连 127.0.0.2 的同号端口，由这里转发到中继的公网端口。
+ * 本机回环代理（多路由版）：
+ * 每张卡片占用一个 127.0.0.N 别名，内核连 127.0.0.N:标准端口，
+ * 这里把它转发到该卡片对应中继的公网端口。
  *
- * 这样面板只给任意端口也能用，客户端不需要任何端口设置。
+ * 这样 Moonlight 会把每个 127.0.0.N 当成一台独立主机，多 PC 不会互相覆盖。
  */
 public final class LoopbackProxy {
 
-    /** 内核要连的地址：回环别名；绑定失败会自动退回 127.0.0.1。 */
-    public static final String LOCAL_HOST = "127.0.0.2";
+    /** 第一张卡片用 127.0.0.2，之后递增。 */
+    public static final String FIRST_HOST = "127.0.0.2";
 
     private static final int[][] DEFAULT_TCP = {
-            {47984, 47984},
-            {47989, 47989},
-            {48010, 48010},
+            {47984, 47984}, {47989, 47989}, {48010, 48010},
     };
-
     private static final int[][] DEFAULT_UDP = {
-            {47998, 47998},
-            {47999, 47999},
-            {48000, 48000},
+            {47998, 47998}, {47999, 47999}, {48000, 48000},
     };
 
-    private static LoopbackProxy instance;
+    private static final class Route {
+        String host;
+        int[][] tcp;
+        int[][] udp;
+        final List<ServerSocket> tcpServers = new ArrayList<>();
+        final List<DatagramSocket> udpServers = new ArrayList<>();
+        final List<Thread> workers = new ArrayList<>();
+    }
 
-    private final List<ServerSocket> tcpServers = new ArrayList<>();
-    private final List<DatagramSocket> udpServers = new ArrayList<>();
-    private final List<Thread> workers = new ArrayList<>();
-
-    private volatile boolean running;
-    private String remoteHost = "";
-    private String boundHost = LOCAL_HOST;
-    private int[][] tcpMap = DEFAULT_TCP;
-    private int[][] udpMap = DEFAULT_UDP;
+    private static final LoopbackProxy INSTANCE = new LoopbackProxy();
+    private final Map<String, Route> routes = new HashMap<>();
+    private boolean running = true;
 
     private LoopbackProxy() {
     }
 
-    public static synchronized LoopbackProxy get() {
-        if (instance == null) instance = new LoopbackProxy();
-        return instance;
+    public static LoopbackProxy get() {
+        return INSTANCE;
     }
 
-    public synchronized boolean isRunning() {
-        return running;
+    /** 选一个尚未占用的 127.0.0.N。 */
+    public static synchronized String nextLocalIp() {
+        for (int i = 2; i < 250; i++) {
+            String ip = "127.0.0." + i;
+            if (!INSTANCE.routes.containsKey(ip)) return ip;
+        }
+        return FIRST_HOST;
     }
 
-    public synchronized String localHost() {
-        return boundHost;
-    }
-
-    public synchronized String describe() {
-        if (!running) return "未启动";
-        return boundHost + " → " + remoteHost;
-    }
-
-    /** 启动（幂等）：同一远端只启动一次；换远端先停再起。 */
+    /** 单路由兼容：等价于 startRoute(FIRST_HOST, ...)。 */
     public synchronized void start(String host, int[][] tcpPairs, int[][] udpPairs) throws Exception {
+        startRoute(FIRST_HOST, host, tcpPairs, udpPairs);
+    }
+
+    public synchronized String startRoute(String localIp, String host, int[][] tcpPairs, int[][] udpPairs) throws Exception {
         int[][] tcpTarget = (tcpPairs == null || tcpPairs.length == 0) ? DEFAULT_TCP : tcpPairs;
         int[][] udpTarget = (udpPairs == null || udpPairs.length == 0) ? DEFAULT_UDP : udpPairs;
 
-        if (running && host.equals(remoteHost)) {
-            this.tcpMap = tcpTarget;
-            this.udpMap = udpTarget;
-            return;
+        Route existing = routes.get(localIp);
+        if (existing != null) {
+            if (host.equals(existing.host)) return localIp;
+            stopRoute(localIp);
         }
-        stop();
 
-        // 先置 running，再起线程（否则 accept/receive 线程首轮就退出）
+        Route route = new Route();
+        route.host = host;
+        route.tcp = tcpTarget;
+        route.udp = udpTarget;
+
+        InetAddress local;
+        try {
+            local = InetAddress.getByName(localIp);
+        } catch (Exception e) {
+            throw new IllegalStateException("本地地址不可用：" + localIp);
+        }
+
         running = true;
 
         for (int[] pair : tcpTarget) {
             final int localPort = pair[0];
             final int remotePort = pair[1];
-
-            ServerSocket ss = null;
-            String used = LOCAL_HOST;
-            for (String candidate : new String[]{LOCAL_HOST, "127.0.0.1"}) {
-                try {
-                    ServerSocket s = new ServerSocket();
-                    s.setReuseAddress(true);
-                    s.bind(new InetSocketAddress(InetAddress.getByName(candidate), localPort));
-                    ss = s;
-                    used = candidate;
-                    break;
-                } catch (Exception ignored) {
-                    // 换下一个候选地址
-                }
-            }
-            if (ss == null) {
-                stop();
+            ServerSocket ss = new ServerSocket();
+            ss.setReuseAddress(true);
+            try {
+                ss.bind(new InetSocketAddress(local, localPort));
+            } catch (Exception e) {
+                ss.close();
+                stopRoute(localIp);
                 throw new IllegalStateException("本地 TCP 端口 " + localPort + " 绑定失败");
             }
-            boundHost = used;
-            tcpServers.add(ss);
-
+            route.tcpServers.add(ss);
             final ServerSocket bound = ss;
-            Thread t = new Thread(() -> acceptLoop(bound, host, remotePort), "ocs-tcp-" + localPort);
+            Thread t = new Thread(() -> acceptLoop(bound, route, remotePort), "ocs-tcp-" + localIp + "-" + localPort);
             t.setDaemon(true);
             t.start();
-            workers.add(t);
+            route.workers.add(t);
         }
 
         for (int[] pair : udpTarget) {
             final int localPort = pair[0];
             final int remotePort = pair[1];
-
-            DatagramSocket ds = null;
-            for (String candidate : new String[]{boundHost, "127.0.0.1"}) {
-                try {
-                    DatagramSocket s = new DatagramSocket(null);
-                    s.setReuseAddress(true);
-                    s.setReceiveBufferSize(4 * 1024 * 1024);
-                    s.setSendBufferSize(4 * 1024 * 1024);
-                    s.bind(new InetSocketAddress(InetAddress.getByName(candidate), localPort));
-                    ds = s;
-                    break;
-                } catch (Exception ignored) {
-                    // 换下一个候选地址
-                }
-            }
-            if (ds == null) {
-                stop();
+            DatagramSocket ds = new DatagramSocket(null);
+            ds.setReuseAddress(true);
+            ds.setReceiveBufferSize(4 * 1024 * 1024);
+            ds.setSendBufferSize(4 * 1024 * 1024);
+            try {
+                ds.bind(new InetSocketAddress(local, localPort));
+            } catch (Exception e) {
+                ds.close();
+                stopRoute(localIp);
                 throw new IllegalStateException("本地 UDP 端口 " + localPort + " 绑定失败");
             }
-            udpServers.add(ds);
-
+            route.udpServers.add(ds);
             final DatagramSocket bound = ds;
-            Thread t = new Thread(() -> udpLoop(bound, host, remotePort), "ocs-udp-" + localPort);
+            Thread t = new Thread(() -> udpLoop(bound, route, remotePort), "ocs-udp-" + localIp + "-" + localPort);
             t.setDaemon(true);
             t.start();
-            workers.add(t);
+            route.workers.add(t);
         }
 
-        this.remoteHost = host;
-        this.tcpMap = tcpTarget;
-        this.udpMap = udpTarget;
+        routes.put(localIp, route);
+        return localIp;
+    }
+
+    public synchronized void stopRoute(String localIp) {
+        Route route = routes.remove(localIp);
+        if (route == null) return;
+        for (ServerSocket ss : route.tcpServers) {
+            try { ss.close(); } catch (Exception ignored) { }
+        }
+        for (DatagramSocket ds : route.udpServers) {
+            try { ds.close(); } catch (Exception ignored) { }
+        }
+        route.workers.clear();
     }
 
     public synchronized void stop() {
-        running = false;
-        for (ServerSocket ss : tcpServers) {
-            try { ss.close(); } catch (Exception ignored) { }
+        for (String ip : new ArrayList<>(routes.keySet())) stopRoute(ip);
+    }
+
+    public synchronized boolean isRunning() {
+        return !routes.isEmpty();
+    }
+
+    public synchronized String localHost() {
+        return routes.isEmpty() ? FIRST_HOST : routes.keySet().iterator().next();
+    }
+
+    public synchronized String describe() {
+        if (routes.isEmpty()) return "未启动";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Route> e : routes.entrySet()) {
+            if (sb.length() > 0) sb.append(" | ");
+            sb.append(e.getKey()).append(" → ").append(e.getValue().host);
         }
-        tcpServers.clear();
-        for (DatagramSocket ds : udpServers) {
-            try { ds.close(); } catch (Exception ignored) { }
-        }
-        udpServers.clear();
-        workers.clear();
-        remoteHost = "";
+        return sb.toString();
     }
 
     // ---------------- TCP ----------------
 
-    private void acceptLoop(ServerSocket ss, String host, int remotePort) {
+    private void acceptLoop(ServerSocket ss, Route route, int remotePort) {
         while (running && !ss.isClosed()) {
             Socket in = null;
             try {
                 in = ss.accept();
                 final Socket client = in;
-                Thread t = new Thread(() -> pump(client, host, remotePort), "ocs-fwd-" + remotePort);
+                Thread t = new Thread(() -> pump(client, route.host, remotePort), "ocs-fwd-" + remotePort);
                 t.setDaemon(true);
                 t.start();
             } catch (Exception e) {
@@ -227,8 +233,8 @@ public final class LoopbackProxy {
 
     // ---------------- UDP ----------------
 
-    private void udpLoop(DatagramSocket local, String host, int remotePort) {
-        java.util.Map<String, DatagramSocket> sessions = new java.util.concurrent.ConcurrentHashMap<>();
+    private void udpLoop(DatagramSocket local, Route route, int remotePort) {
+        Map<String, DatagramSocket> sessions = new HashMap<>();
         byte[] buf = new byte[65535];
 
         while (running && !local.isClosed()) {
@@ -247,12 +253,11 @@ public final class LoopbackProxy {
                     upstream = new DatagramSocket();
                     upstream.setReceiveBufferSize(4 * 1024 * 1024);
                     upstream.setSendBufferSize(4 * 1024 * 1024);
-                    upstream.connect(InetAddress.getByName(host), remotePort);
+                    upstream.connect(InetAddress.getByName(route.host), remotePort);
                 } catch (Exception e) {
                     continue;
                 }
                 sessions.put(key, upstream);
-
                 final DatagramSocket up = upstream;
                 final InetAddress clientAddr = packet.getAddress();
                 final int clientPort = packet.getPort();

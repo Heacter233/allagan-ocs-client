@@ -169,29 +169,30 @@ public class ResolverActivity extends Activity {
         status.setText("已解析 " + host + ":" + port + "，正在打开…" + (lastQuotaTotal > 0 ? "（剩余 " + human(lastQuotaRemain) + "）" : ""));
 
         // 如果配置了「公网端口 ≠ 内核端口」，就在本机起回环代理，内核改连 127.0.0.2
-        String targetHost = host;
-        int targetPort = port;
         int[][] serverMap = Config.parseMap(ports);
         int[][] tcpMap = serverMap != null ? Config.tcpPart(serverMap) : Config.tcpMap(this);
-        if (tcpMap != null) {
-            try {
-                int[][] udpMap = serverMap != null ? Config.udpPart(serverMap) : Config.udpMap(this);
-                LoopbackProxy.get().start(host, tcpMap, udpMap);
-                targetHost = LoopbackProxy.get().localHost();
-                targetPort = 47989;
-                status.setText("已启动本机端口代理(" + targetHost + ") → " + host + (quotaLine.isEmpty() ? "" : "（" + quotaLine + "）"));
-                Toast.makeText(this, "端口代理 " + targetHost + " → " + host, Toast.LENGTH_LONG).show();
-            } catch (Exception e) {
-                status.setText("端口代理启动失败：" + e.getMessage());
-                Toast.makeText(this, "端口代理启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-                return;
-            }
+        int[][] udpMap = serverMap != null ? Config.udpPart(serverMap) : Config.udpMap(this);
+
+        // 保存成卡片：同一用户码复用同一个 127.0.0.N
+        OcsCard card = new OcsCard();
+        card.code = code;
+        card.name = code;
+        card.host = host;
+        card.ports = ports;
+        card.lastSeen = System.currentTimeMillis();
+        OcsCard saved = OcsCard.upsert(this, card);
+
+        try {
+            LoopbackProxy.get().startRoute(saved.localIp, host, tcpMap, udpMap);
+        } catch (Exception e) {
+            status.setText("端口代理启动失败：" + e.getMessage());
+            Toast.makeText(this, "端口代理启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
         }
 
-        Intent intent = new Intent(this, PcView.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        // 让原生的「添加电脑」直接拿到地址（PcView / AddComputerManually 的 2 行补丁）
-        intent.putExtra(EXTRA_HOST, targetPort == 47989 ? targetHost : targetHost + ":" + targetPort);
+        Toast.makeText(this, "已保存卡片 " + code + (quotaLine.isEmpty() ? "" : "（" + quotaLine + "）"), Toast.LENGTH_LONG).show();
+        Intent intent = new Intent(this, CardsActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
         finish();
     }

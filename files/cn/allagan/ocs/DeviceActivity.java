@@ -39,6 +39,7 @@ public class DeviceActivity extends Activity {
     private TextView typeValue;
     private TextView pathValue;
     private TextView tunnelValue;
+    private TextView probeButton;
     private TextView relayValue;
     private TextView quotaValue;
     private TextView serverValue;
@@ -126,6 +127,14 @@ public class DeviceActivity extends Activity {
         relayValue = addRow(panel, "中继状态");
         quotaValue = addRow(panel, "剩余流量");
         serverValue = addRow(panel, "中继服务器");
+
+        probeButton = new TextView(this);
+        probeButton.setText("检测直连");
+        probeButton.setTextColor(Color.parseColor("#63B4FF"));
+        probeButton.setTextSize(12);
+        probeButton.setPadding(0, dp(10), 0, 0);
+        probeButton.setOnClickListener(v -> startProbe());
+        panel.addView(probeButton);
 
         // 连接入口：正方形卡片占位，后续可放图标
         FrameLayout connect = new FrameLayout(this);
@@ -234,7 +243,8 @@ public class DeviceActivity extends Activity {
                     quotaValue.setText(quotaText);
                     serverValue.setText(card.host);
                     tunnelValue.setText(tunnelText);
-                    pathValue.setText("中继（未探测直连）");
+                    pathValue.setText("正在检测直连…");
+                    startProbe();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -242,6 +252,31 @@ public class DeviceActivity extends Activity {
                     quotaValue.setText(e.getMessage());
                 });
             }
+        }).start();
+    }
+
+    private void startProbe() {
+        if (probeButton != null) {
+            probeButton.setEnabled(false);
+            probeButton.setText("检测中…");
+        }
+        pathValue.setText("正在检测直连…");
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            String v6 = probeIpv6();
+            long dt = System.currentTimeMillis() - t0;
+            runOnUiThread(() -> {
+                if (probeButton != null) {
+                    probeButton.setEnabled(true);
+                    probeButton.setText("重新检测");
+                }
+                if (v6 != null) {
+                    pathValue.setText("IPv6 直连可用 → " + v6 + "（" + dt + " ms）");
+                } else {
+                    int n = (lastAddr == null || lastAddr.ipv6 == null) ? 0 : lastAddr.ipv6.size();
+                    pathValue.setText(n == 0 ? "无 IPv6 可探测（PC 未上报）" : "IPv6 不可达（已试 " + n + " 个），将走中继");
+                }
+            });
         }).start();
     }
 

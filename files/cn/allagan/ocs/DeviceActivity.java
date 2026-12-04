@@ -40,6 +40,8 @@ public class DeviceActivity extends Activity {
     private TextView pathValue;
     private TextView tunnelValue;
     private TextView probeButton;
+    private String mode = "auto";
+    private final java.util.Map<String, TextView> chips = new java.util.HashMap<>();
     private TextView relayValue;
     private TextView quotaValue;
     private TextView serverValue;
@@ -136,6 +138,21 @@ public class DeviceActivity extends Activity {
         probeButton.setOnClickListener(v -> startProbe());
         panel.addView(probeButton);
 
+        // 连接模式：自动 / IPv6 / P2P / 中继
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = dp(20);
+        modes.setLayoutParams(mlp);
+        root.addView(modes);
+
+        addChip(modes, "auto", "自动");
+        addChip(modes, "v6", "IPv6");
+        addChip(modes, "p2p", "P2P");
+        addChip(modes, "relay", "中继");
+        setMode("auto");
+
         // 连接入口：正方形卡片占位，后续可放图标
         FrameLayout connect = new FrameLayout(this);
         GradientDrawable cbg = new GradientDrawable(
@@ -194,7 +211,7 @@ public class DeviceActivity extends Activity {
     }
 
     private void refreshRelayInfo() {
-        typeValue.setText("中继（经服务器转发）");
+        typeValue.setText("自动（IPv6 优先）");
         serverValue.setText(card.host == null || card.host.isEmpty() ? "未解析" : card.host);
         relayValue.setText("查询中…");
         quotaValue.setText("查询中…");
@@ -255,6 +272,39 @@ public class DeviceActivity extends Activity {
         }).start();
     }
 
+    private void addChip(LinearLayout parent, final String key, String label) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextSize(13);
+        chip.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        chip.setLayoutParams(lp);
+        chip.setOnClickListener(v -> setMode(key));
+        chips.put(key, chip);
+        parent.addView(chip);
+    }
+
+    private void setMode(String key) {
+        mode = key;
+        for (java.util.Map.Entry<String, TextView> e : chips.entrySet()) {
+            boolean on = e.getKey().equals(key);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(12));
+            bg.setColor(Color.parseColor(on ? "#2F8BFF" : "#12263D"));
+            bg.setStroke(dp(1), Color.parseColor(on ? "#7CC4FF" : "#332F8BFF"));
+            e.getValue().setBackground(bg);
+            e.getValue().setTextColor(Color.parseColor(on ? "#061326" : "#9DB6CF"));
+        }
+        if (typeValue != null) {
+            if ("auto".equals(key)) typeValue.setText("自动（IPv6 优先）");
+            else if ("v6".equals(key)) typeValue.setText("IPv6 直连（手动）");
+            else if ("p2p".equals(key)) typeValue.setText("P2P 打洞（尚未实现）");
+            else typeValue.setText("中继（手动）");
+        }
+        startProbe();
+    }
+
     private void startProbe() {
         if (probeButton != null) {
             probeButton.setEnabled(false);
@@ -272,6 +322,7 @@ public class DeviceActivity extends Activity {
                 }
                 if (v6 != null) {
                     pathValue.setText("IPv6 直连可用 → " + v6 + "（" + dt + " ms）");
+                    if ("auto".equals(mode)) typeValue.setText("自动 → IPv6 直连");
                 } else {
                     int n = (lastAddr == null || lastAddr.ipv6 == null) ? 0 : lastAddr.ipv6.size();
                     pathValue.setText(n == 0 ? "无 IPv6 可探测（PC 未上报）" : "IPv6 不可达（已试 " + n + " 个），将走中继");
@@ -305,21 +356,36 @@ public class DeviceActivity extends Activity {
         Toast.makeText(this, "正在连接…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                // 先试 IPv6 直连：PC 上报了全部全局地址，逐个 TCP 探测 47989
-                String directV6 = probeIpv6();
-                if (directV6 != null) {
+                // 按选择的模式决定上游
+                String directV6 = null;
+                if ("v6".equals(mode) || "auto".equals(mode)) {
+                    directV6 = probeIpv6();
+                    if (directV6 == null && "v6".equals(mode)) {
+                        ResolverClient.Address a = lastAddr;
+                        if (a == null || a.ipv6 == null || a.ipv6.isEmpty()) {
+                            runOnUiThread(() -> toast("PC 没有上报 IPv6 地址，无法手动直连"));
+                            return;
+                        }
+                        // 手动模式：探测不通也按第一个地址硬连一次
+                        directV6 = a.ipv6.get(0);
+                    }
+                } else if ("p2p".equals(mode)) {
+                    runOnUiThread(() -> toast("P2P 打洞尚未实现，本次走中继"));
+                }
+                final String chosenV6 = directV6;
+                if (chosenV6 != null) {
                     int[][] fromServer = Config.parseMap(card.ports);
                     int[][] tcpMap = fromServer != null ? Config.tcpPart(fromServer) : Config.tcpMap(this);
                     int[][] udpMap = fromServer != null ? Config.udpPart(fromServer) : Config.udpMap(this);
-                    LoopbackProxy.get().startRoute(card.localIp, directV6, tcpMap, udpMap);
-                    runOnUiThread(() -> pathValue.setText("IPv6 直连 → " + directV6));
+                    LoopbackProxy.get().startRoute(card.localIp, chosenV6, tcpMap, udpMap);
+                    runOnUiThread(() -> pathValue.setText("IPv6 直连 → " + chosenV6));
                 } else {
                     runOnUiThread(() -> pathValue.setText("中继（IPv6 不可达）"));
                 }
                 ComputerDetails probe = new ComputerDetails();
                 probe.manualAddress = new ComputerDetails.AddressTuple(card.localIp, 47989);
                 boolean ok = managerBinder.addComputerBlocking(probe);
-                if (!ok && directV6 != null) {
+                if (!ok && chosenV6 != null) {
                     // 直连握手失败（可能 47984 被防火墙拦）→ 回落中继再试一次
                     int[][] fromServer2 = Config.parseMap(card.ports);
                     LoopbackProxy.get().startRoute(card.localIp, card.host,
@@ -385,6 +451,10 @@ public class DeviceActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 
     private void openAppList(String uuid) {

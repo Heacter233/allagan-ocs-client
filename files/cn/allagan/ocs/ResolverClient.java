@@ -27,7 +27,17 @@ public final class ResolverClient {
         public final int port;
         /** 公网端口表（"47984=48503,…"）；空表示用构建期映射。 */
         public final String ports;
-        Address(String host, int port, String ports) { this.host = host; this.port = port; this.ports = ports; }
+        /** 运营后台返回的配额信息；没有后台时为 null。 */
+        public final String quotaStatus;
+        public final long quotaRemainBytes;
+        public final long quotaTotalBytes;
+        public final boolean quotaBlocked;
+        public final String quotaReason;
+        Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason) {
+            this.host = host; this.port = port; this.ports = ports;
+            this.quotaStatus = quotaStatus; this.quotaRemainBytes = quotaRemain; this.quotaTotalBytes = quotaTotal;
+            this.quotaBlocked = blocked; this.quotaReason = reason;
+        }
     }
 
     private ResolverClient() {}
@@ -64,7 +74,16 @@ public final class ResolverClient {
             throw new Exception("响应签名校验失败（可能被篡改）");
         }
 
-        return new Address(host, port, json.optString("ports", ""));
+        String qs = ""; long qr = 0, qt = 0; boolean qb = false; String qreason = "";
+        JSONObject q = json.optJSONObject("quota");
+        if (q != null) {
+            qs = q.optString("status", "");
+            qr = q.optLong("remaining_bytes", 0);
+            qt = q.optLong("quota_bytes", 0);
+            qb = q.optBoolean("blocked", false);
+            qreason = q.optString("reason", "");
+        }
+        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason);
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

@@ -27,6 +27,28 @@ public class ResolverActivity extends Activity {
 
     public static final String EXTRA_HOST = "cn.allagan.ocs.EXTRA_HOST";
 
+    private String lastQuotaStatus = "";
+    private String lastQuotaReason = "";
+    private long lastQuotaRemain = 0;
+    private long lastQuotaTotal = 0;
+    private boolean lastQuotaBlocked = false;
+
+    private static String human(long bytes) {
+        if (bytes >= 1024L * 1024 * 1024) return String.format(java.util.Locale.US, "%.2f GB", bytes / 1024.0 / 1024 / 1024);
+        if (bytes >= 1024L * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024);
+        if (bytes >= 1024) return String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0);
+        return bytes + " B";
+    }
+
+    private void showFatal(String message) {
+        status.setText(message);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("无法连接")
+                .setMessage(message)
+                .setPositiveButton("知道了", (d, w) -> { })
+                .show();
+    }
+
     private EditText codeInput;
     private TextView status;
     private SharedPreferences prefs;
@@ -110,7 +132,14 @@ public class ResolverActivity extends Activity {
         new Thread(() -> {
             try {
                 ResolverClient.Address addr = ResolverClient.resolve(endpoint, code, Config.publicKey());
-                runOnUiThread(() -> openPc(addr.host, addr.port, code, addr.ports));
+                runOnUiThread(() -> {
+                    lastQuotaStatus = addr.quotaStatus;
+                    lastQuotaReason = addr.quotaReason;
+                    lastQuotaRemain = addr.quotaRemainBytes;
+                    lastQuotaTotal = addr.quotaTotalBytes;
+                    lastQuotaBlocked = addr.quotaBlocked;
+                    openPc(addr.host, addr.port, code, addr.ports);
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> status.setText("解析失败：" + e.getMessage()));
             }
@@ -118,7 +147,26 @@ public class ResolverActivity extends Activity {
     }
 
     private void openPc(String host, int port, String code, String ports) {
-        status.setText("已解析 " + host + ":" + port + "，正在打开…");
+        // 运营后台的配额/封禁状态（没有后台时 quotaStatus 为空，直接跳过）
+        String qs = lastQuotaStatus;
+        if (qs != null && qs.length() > 0 && !"active".equals(qs) && !"none".equals(qs)) {
+            String msg;
+            if ("banned".equals(qs)) msg = "该中继账号已被管理员封禁";
+            else if ("rejected".equals(qs)) msg = "申请被拒绝：" + (lastQuotaReason == null || lastQuotaReason.isEmpty() ? "无理由" : lastQuotaReason);
+            else if ("pending".equals(qs)) msg = "申请还在审批中，请稍后";
+            else msg = "当前状态不可用：" + qs;
+            showFatal(msg);
+            return;
+        }
+        if (lastQuotaBlocked) {
+            showFatal("今日中继流量已用完，明日 00:00 重置");
+            return;
+        }
+        String quotaLine = "";
+        if (lastQuotaTotal > 0) {
+            quotaLine = "剩余 " + human(lastQuotaRemain) + " / " + human(lastQuotaTotal);
+        }
+        status.setText("已解析 " + host + ":" + port + "，正在打开…" + (lastQuotaTotal > 0 ? "（剩余 " + human(lastQuotaRemain) + "）" : ""));
 
         // 如果配置了「公网端口 ≠ 内核端口」，就在本机起回环代理，内核改连 127.0.0.2
         String targetHost = host;
@@ -131,7 +179,7 @@ public class ResolverActivity extends Activity {
                 LoopbackProxy.get().start(host, tcpMap, udpMap);
                 targetHost = LoopbackProxy.get().localHost();
                 targetPort = 47989;
-                status.setText("已启动本机端口代理(" + targetHost + ") → " + host);
+                status.setText("已启动本机端口代理(" + targetHost + ") → " + host + (quotaLine.isEmpty() ? "" : "（" + quotaLine + "）"));
                 Toast.makeText(this, "端口代理 " + targetHost + " → " + host, Toast.LENGTH_LONG).show();
             } catch (Exception e) {
                 status.setText("端口代理启动失败：" + e.getMessage());

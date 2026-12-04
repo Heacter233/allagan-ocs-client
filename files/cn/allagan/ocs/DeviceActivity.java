@@ -1,0 +1,375 @@
+package cn.allagan.ocs;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.limelight.AppView;
+import com.limelight.binding.PlatformBinding;
+import com.limelight.computers.ComputerManagerService;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.nvstream.http.PairingManager;
+import com.limelight.nvstream.http.PairingManager.PairState;
+import com.limelight.ui.AppDialog;
+import com.limelight.utils.ServerHelper;
+
+/**
+ * 设备中间页：显示到这台 PC 的连接方式、中继状态与剩余流量，下方是连接入口。
+ * 说明：手机端目前一律经中继服务器转发（手机 → 中继 → PC 隧道），
+ * 因此这里显示的是「中继」以及中继的审批/配额状态。
+ */
+public class DeviceActivity extends Activity {
+
+    private OcsCard card;
+    private TextView typeValue;
+    private TextView pathValue;
+    private TextView tunnelValue;
+    private TextView relayValue;
+    private TextView quotaValue;
+    private TextView serverValue;
+    private TextView hint;
+    private volatile ResolverClient.Address lastAddr;
+
+    private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private AlertDialog pairingDialog;
+
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            managerBinder = (ComputerManagerService.ComputerManagerBinder) binder;
+        }
+        public void onServiceDisconnected(ComponentName name) {
+            managerBinder = null;
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        String code = getIntent().getStringExtra("code");
+        card = OcsCard.findByCode(this, code);
+        if (card == null) {
+            Toast.makeText(this, "卡片不存在", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        setContentView(buildUi());
+        bindService(new Intent(this, ComputerManagerService.class), serviceConnection, BIND_AUTO_CREATE);
+        refreshRelayInfo();
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unbindService(serviceConnection); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#040A14"));
+        root.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        TextView back = new TextView(this);
+        back.setText("‹ 返回");
+        back.setTextColor(Color.parseColor("#63B4FF"));
+        back.setTextSize(14);
+        back.setOnClickListener(v -> finish());
+        root.addView(back);
+
+        TextView title = new TextView(this);
+        title.setText(card.name == null || card.name.isEmpty() ? card.code : card.name);
+        title.setTextColor(Color.parseColor("#EAF4FF"));
+        title.setTextSize(22);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setPadding(0, dp(10), 0, dp(2));
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("用户码 " + card.code);
+        sub.setTextColor(Color.parseColor("#9DB6CF"));
+        sub.setTextSize(12);
+        root.addView(sub);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#12263D"), Color.parseColor("#0C1B2E")});
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), Color.parseColor("#402F8BFF"));
+        panel.setBackground(bg);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = dp(16);
+        panel.setLayoutParams(plp);
+        root.addView(panel);
+
+        typeValue = addRow(panel, "连接方式");
+        pathValue = addRow(panel, "当前路径");
+        tunnelValue = addRow(panel, "隧道质量");
+        relayValue = addRow(panel, "中继状态");
+        quotaValue = addRow(panel, "剩余流量");
+        serverValue = addRow(panel, "中继服务器");
+
+        // 连接入口：正方形卡片占位，后续可放图标
+        FrameLayout connect = new FrameLayout(this);
+        GradientDrawable cbg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#1B3B63"), Color.parseColor("#0E2440")});
+        cbg.setCornerRadius(dp(22));
+        cbg.setStroke(dp(1), Color.parseColor("#5C2F8BFF"));
+        connect.setBackground(cbg);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(150), dp(150));
+        clp.gravity = Gravity.CENTER_HORIZONTAL;
+        clp.topMargin = dp(28);
+        connect.setLayoutParams(clp);
+
+        TextView connectText = new TextView(this);
+        connectText.setText("连接");
+        connectText.setTextColor(Color.parseColor("#EAF4FF"));
+        connectText.setTextSize(20);
+        connectText.setTypeface(null, android.graphics.Typeface.BOLD);
+        connectText.setGravity(Gravity.CENTER);
+        connect.addView(connectText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        connect.setOnClickListener(v -> connect());
+        root.addView(connect);
+
+        hint = new TextView(this);
+        hint.setText("首次连接需要在电脑上输入配对 PIN；配对后可直接进入应用列表。");
+        hint.setTextColor(Color.parseColor("#9DB6CF"));
+        hint.setTextSize(11);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(14), 0, 0);
+        root.addView(hint);
+
+        return root;
+    }
+
+    private TextView addRow(LinearLayout parent, String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+
+        TextView k = new TextView(this);
+        k.setText(label);
+        k.setTextColor(Color.parseColor("#9DB6CF"));
+        k.setTextSize(12);
+        k.setWidth(dp(88));
+        row.addView(k);
+
+        TextView v = new TextView(this);
+        v.setText("—");
+        v.setTextColor(Color.parseColor("#EAF4FF"));
+        v.setTextSize(13);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        parent.addView(row);
+        return v;
+    }
+
+    private void refreshRelayInfo() {
+        typeValue.setText("中继（经服务器转发）");
+        serverValue.setText(card.host == null || card.host.isEmpty() ? "未解析" : card.host);
+        relayValue.setText("查询中…");
+        quotaValue.setText("查询中…");
+
+        new Thread(() -> {
+            try {
+                ResolverClient.Address addr = ResolverClient.resolve(
+                        Config.resolveEndpoint(this), card.code, Config.publicKey());
+                card.host = addr.host;
+                card.ports = addr.ports;
+                OcsCard.upsert(this, card);
+
+                final String relayText;
+                if (addr.quotaStatus == null || addr.quotaStatus.isEmpty() || "none".equals(addr.quotaStatus)) {
+                    relayText = "未纳入审批（直通）";
+                } else if ("active".equals(addr.quotaStatus)) {
+                    relayText = "已通过";
+                } else if ("pending".equals(addr.quotaStatus)) {
+                    relayText = "审批中";
+                } else if ("rejected".equals(addr.quotaStatus)) {
+                    relayText = "已拒绝" + (addr.quotaReason == null || addr.quotaReason.isEmpty() ? "" : "：" + addr.quotaReason);
+                } else if ("banned".equals(addr.quotaStatus)) {
+                    relayText = "已封禁";
+                } else {
+                    relayText = addr.quotaStatus;
+                }
+
+                final String quotaText;
+                if (addr.quotaBlocked) {
+                    quotaText = "今日已用完，明日 00:00 重置";
+                } else if (addr.quotaTotalBytes > 0) {
+                    quotaText = human(addr.quotaRemainBytes) + " / " + human(addr.quotaTotalBytes);
+                } else {
+                    quotaText = "不计量";
+                }
+
+                lastAddr = addr;
+                final String tunnelText = (addr.tunnelProto == null || addr.tunnelProto.isEmpty())
+                        ? "未知"
+                        : addr.tunnelProto.toUpperCase() + " · " + String.format("%.0f ms", addr.tunnelLatMs)
+                          + " · 丢包 " + (addr.tunnelLoss == null || addr.tunnelLoss.isEmpty() ? "?" : addr.tunnelLoss)
+                          + (addr.tunnelCost == null || addr.tunnelCost.isEmpty() ? "" : " · " + addr.tunnelCost);
+
+                runOnUiThread(() -> {
+                    relayValue.setText(relayText);
+                    quotaValue.setText(quotaText);
+                    serverValue.setText(card.host);
+                    tunnelValue.setText(tunnelText);
+                    pathValue.setText("中继（未探测直连）");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    relayValue.setText("查询失败");
+                    quotaValue.setText(e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    /** 逐个探测 PC 的 IPv6 地址，返回第一个能连上 47989 的；都不通用 null。 */
+    private String probeIpv6() {
+        ResolverClient.Address addr = lastAddr;
+        if (addr == null || addr.ipv6 == null || addr.ipv6.isEmpty()) return null;
+
+        for (String v6 : addr.ipv6) {
+            java.net.Socket s = new java.net.Socket();
+            try {
+                s.connect(new java.net.InetSocketAddress(java.net.InetAddress.getByName(v6), 47989), 1200);
+                return v6;
+            } catch (Exception ignored) {
+            } finally {
+                try { s.close(); } catch (Exception ignored) { }
+            }
+        }
+        return null;
+    }
+    private void connect() {
+        if (managerBinder == null) {
+            Toast.makeText(this, "设备服务还没就绪，稍等一下", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "正在连接…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                // 先试 IPv6 直连：PC 上报了全部全局地址，逐个 TCP 探测 47989
+                String directV6 = probeIpv6();
+                if (directV6 != null) {
+                    int[][] fromServer = Config.parseMap(card.ports);
+                    int[][] tcpMap = fromServer != null ? Config.tcpPart(fromServer) : Config.tcpMap(this);
+                    int[][] udpMap = fromServer != null ? Config.udpPart(fromServer) : Config.udpMap(this);
+                    LoopbackProxy.get().startRoute(card.localIp, directV6, tcpMap, udpMap);
+                    runOnUiThread(() -> pathValue.setText("IPv6 直连 → " + directV6));
+                } else {
+                    runOnUiThread(() -> pathValue.setText("中继（IPv6 不可达）"));
+                }
+                ComputerDetails probe = new ComputerDetails();
+                probe.manualAddress = new ComputerDetails.AddressTuple(card.localIp, 47989);
+                boolean ok = managerBinder.addComputerBlocking(probe);
+                if (!ok && directV6 != null) {
+                    // 直连握手失败（可能 47984 被防火墙拦）→ 回落中继再试一次
+                    int[][] fromServer2 = Config.parseMap(card.ports);
+                    LoopbackProxy.get().startRoute(card.localIp, card.host,
+                            fromServer2 != null ? Config.tcpPart(fromServer2) : Config.tcpMap(this),
+                            fromServer2 != null ? Config.udpPart(fromServer2) : Config.udpMap(this));
+                    runOnUiThread(() -> pathValue.setText("中继（IPv6 握手失败，已回退）"));
+                    ok = managerBinder.addComputerBlocking(probe);
+                }
+                if (!ok) {
+                    runOnUiThread(() -> Toast.makeText(this, "添加失败：连不上 " + card.localIp + " 代理", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                ComputerDetails details = managerBinder.getComputer(probe.uuid);
+                if (details == null) {
+                    runOnUiThread(() -> Toast.makeText(this, "设备未登记，请重试", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                if (details.pairState == PairState.PAIRED) {
+                    openAppList(details.uuid);
+                } else {
+                    doPair(details);
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "连接失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void doPair(ComputerDetails computer) {
+        new Thread(() -> {
+            try {
+                NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
+                        computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
+                        PlatformBinding.getCryptoProvider(this));
+                if (http.getPairState() == PairState.PAIRED) {
+                    openAppList(computer.uuid);
+                    return;
+                }
+
+                final String pin = PairingManager.generatePinString();
+                runOnUiThread(() -> pairingDialog = AppDialog.showMessage(this, "配对电脑",
+                        "请在这台电脑的 Sunshine 里输入下面的 PIN：\n\n" + pin,
+                        "关闭", null, "知道了", null, false));
+
+                PairingManager pm = http.getPairingManager();
+                PairState state = pm.pair(http.getServerInfo(true), pin);
+                runOnUiThread(() -> {
+                    if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
+                });
+
+                if (state == PairState.PAIRED) {
+                    ComputerDetails d = managerBinder.getComputer(computer.uuid);
+                    if (d != null) d.serverCert = pm.getPairedCert();
+                    managerBinder.invalidateStateForComputer(computer.uuid);
+                    openAppList(computer.uuid);
+                } else {
+                    runOnUiThread(() -> Toast.makeText(this, "配对失败：" + state, Toast.LENGTH_LONG).show());
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
+                    Toast.makeText(this, "配对出错：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    private void openAppList(String uuid) {
+        runOnUiThread(() -> {
+            Intent i = new Intent(this, AppView.class);
+            i.putExtra(AppView.UUID_EXTRA, uuid);
+            startActivity(i);
+        });
+    }
+
+    private static String human(long bytes) {
+        if (bytes <= 0) return "0 B";
+        String[] u = {"B", "KB", "MB", "GB", "TB"};
+        int i = 0;
+        double v = bytes;
+        while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+        return String.format("%.1f %s", v, u[i]);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

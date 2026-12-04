@@ -33,10 +33,20 @@ public final class ResolverClient {
         public final long quotaTotalBytes;
         public final boolean quotaBlocked;
         public final String quotaReason;
-        Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason) {
+        /** PC 上报的全部可直连 IPv6。 */
+        public final java.util.List<String> ipv6;
+        /** PC↔中继的隧道质量：proto / lat_ms / loss / cost。 */
+        public final String tunnelProto;
+        public final double tunnelLatMs;
+        public final String tunnelLoss;
+        public final String tunnelCost;
+        Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason,
+                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost) {
             this.host = host; this.port = port; this.ports = ports;
             this.quotaStatus = quotaStatus; this.quotaRemainBytes = quotaRemain; this.quotaTotalBytes = quotaTotal;
             this.quotaBlocked = blocked; this.quotaReason = reason;
+            this.ipv6 = ipv6; this.tunnelProto = tunnelProto; this.tunnelLatMs = tunnelLatMs;
+            this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost;
         }
     }
 
@@ -83,7 +93,26 @@ public final class ResolverClient {
             qb = q.optBoolean("blocked", false);
             qreason = q.optString("reason", "");
         }
-        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason);
+        java.util.List<String> v6 = new java.util.ArrayList<>();
+        org.json.JSONArray v6arr = json.optJSONArray("ipv6");
+        if (v6arr != null) {
+            for (int i = 0; i < v6arr.length(); i++) {
+                String a = v6arr.optString(i, "");
+                if (a != null && a.contains(":")) v6.add(a);
+            }
+        }
+        String tProto = "";
+        double tLat = 0;
+        String tLoss = "";
+        String tCost = "";
+        JSONObject t = json.optJSONObject("tunnel");
+        if (t != null) {
+            tProto = t.optString("proto", "");
+            tLat = t.optDouble("lat_ms", 0);
+            tLoss = t.optString("loss", "");
+            tCost = t.optString("cost", "");
+        }
+        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost);
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

@@ -1,6 +1,18 @@
 package cn.allagan.ocs;
 
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.IBinder;
+import com.limelight.AppView;
+import com.limelight.computers.ComputerManagerService;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.nvstream.http.PairingManager;
+import com.limelight.nvstream.http.PairingManager.PairState;
+import com.limelight.binding.PlatformBinding;
+import com.limelight.utils.ServerHelper;
+import com.limelight.ui.AppDialog;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -25,6 +37,18 @@ import java.util.List;
  */
 public class CardsActivity extends Activity {
 
+    private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private AlertDialog pairingDialog;
+
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            managerBinder = (ComputerManagerService.ComputerManagerBinder) binder;
+        }
+        public void onServiceDisconnected(ComponentName name) {
+            managerBinder = null;
+        }
+    };
+
     private LinearLayout list;
     private TextView empty;
 
@@ -32,6 +56,7 @@ public class CardsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(buildUi());
+        bindService(new Intent(this, ComputerManagerService.class), serviceConnection, BIND_AUTO_CREATE);
         renderCards();
     }
 
@@ -153,6 +178,7 @@ public class CardsActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle("删除卡片")
                     .setMessage("确定删除 " + card.code + " 吗？")
+                    .setNeutralButton("诊断连接", (d, w) -> diagnose(card))
                     .setPositiveButton("删除", (d, w) -> {
                         LoopbackProxy.get().stopRoute(card.localIp);
                         OcsCard.remove(this, card.code);
@@ -195,23 +221,164 @@ public class CardsActivity extends Activity {
                 int[][] udpMap = fromServer != null ? Config.udpPart(fromServer) : Config.udpMap(this);
                 LoopbackProxy.get().startRoute(card.localIp, addr.host, tcpMap, udpMap);
 
-                runOnUiThread(() -> openPairing(card));
+                runOnUiThread(() -> {
+                    Intent i = new Intent(this, DeviceActivity.class);
+                    i.putExtra("code", card.code);
+                    startActivity(i);
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> toast("解析失败：" + e.getMessage()));
             }
         }).start();
     }
 
-    private void openPairing(OcsCard card) {
-        Intent i = new Intent(this, com.limelight.preferences.AddComputerManually.class);
-        i.putExtra("cn.allagan.ocs.EXTRA_HOST", card.localIp);
-        startActivity(i);
+    /** 卡片点击：确保设备在库里，已配对直接进应用列表，未配对就弹 PIN。 */
+    private void connect(OcsCard card) {
+        if (managerBinder == null) {
+            toast("设备服务还没就绪，稍等一下再点");
+            return;
+        }
+        toast("正在连接 " + card.code + "…");
+        new Thread(() -> {
+            try {
+                ComputerDetails probe = new ComputerDetails();
+                probe.manualAddress = new ComputerDetails.AddressTuple(card.localIp, 47989);
+                boolean ok = managerBinder.addComputerBlocking(probe);
+                if (!ok) {
+                    runOnUiThread(() -> toast("添加失败：连不上 127.0.0.2 代理"));
+                    return;
+                }
+
+                ComputerDetails details = managerBinder.getComputer(probe.uuid);
+                if (details == null) {
+                    runOnUiThread(() -> toast("设备未登记，请重试"));
+                    return;
+                }
+                if (details.pairState == PairState.PAIRED) {
+                    openAppList(details.uuid);
+                } else {
+                    doPair(details);
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("连接失败：" + e.getMessage()));
+            }
+        }).start();
+    }
+
+    private void doPair(ComputerDetails computer) {
+        runOnUiThread(() -> toast("开始配对，请在电脑上确认 PIN"));
+        new Thread(() -> {
+            try {
+                NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
+                        computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
+                        PlatformBinding.getCryptoProvider(this));
+                if (http.getPairState() == PairState.PAIRED) {
+                    openAppList(computer.uuid);
+                    return;
+                }
+
+                final String pin = PairingManager.generatePinString();
+                runOnUiThread(() -> {
+                    pairingDialog = AppDialog.showMessage(this, "配对电脑",
+                            "请在这台电脑的 Sunshine 里输入下面的 PIN：\n\n" + pin,
+                            "关闭", null, "知道了", null, false);
+                });
+
+                PairingManager pm = http.getPairingManager();
+                PairState state = pm.pair(http.getServerInfo(true), pin);
+                runOnUiThread(() -> {
+                    if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
+                });
+
+                if (state == PairState.PAIRED) {
+                    ComputerDetails d = managerBinder.getComputer(computer.uuid);
+                    if (d != null) d.serverCert = pm.getPairedCert();
+                    managerBinder.invalidateStateForComputer(computer.uuid);
+                    openAppList(computer.uuid);
+                } else {
+                    runOnUiThread(() -> toast("配对失败：" + state));
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
+                    toast("配对出错：" + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    private void openAppList(String uuid) {
+        runOnUiThread(() -> {
+            Intent i = new Intent(this, AppView.class);
+            i.putExtra(AppView.UUID_EXTRA, uuid);
+            startActivity(i);
+        });
     }
 
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 
+
+    private void diagnose(OcsCard card) {
+        Toast.makeText(this, "诊断中…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append("卡片：").append(card.code).append('\n');
+
+            // 诊断前先重新解析并重建路由，保证看到的是最新端口表
+            try {
+                ResolverClient.Address addr = ResolverClient.resolve(
+                        Config.resolveEndpoint(this), card.code, Config.publicKey());
+                card.host = addr.host;
+                card.ports = addr.ports;
+                OcsCard.upsert(this, card);
+                int[][] fromServer = Config.parseMap(addr.ports);
+                LoopbackProxy.get().startRoute(card.localIp, addr.host,
+                        fromServer != null ? Config.tcpPart(fromServer) : Config.tcpMap(this),
+                        fromServer != null ? Config.udpPart(fromServer) : Config.udpMap(this));
+            } catch (Exception e) {
+                sb.append("重新解析失败：").append(e.getMessage()).append('\n');
+            }
+
+            sb.append("代理：").append(LoopbackProxy.get().describe()).append("\n\n");
+
+            try (java.net.Socket s = new java.net.Socket()) {
+                s.connect(new java.net.InetSocketAddress(card.localIp, 47989), 4000);
+                s.getOutputStream().write("GET /serverinfo HTTP/1.0\r\nHost: probe\r\n\r\n".getBytes());
+                byte[] b = new byte[256];
+                int n = s.getInputStream().read(b);
+                String line = n > 0 ? new String(b, 0, n).split("\r\n")[0] : "空响应";
+                sb.append("HTTP 47989：").append(line).append('\n');
+            } catch (Exception e) {
+                sb.append("HTTP 47989：失败 ").append(e).append('\n');
+            }
+
+            try {
+                javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+                ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
+                    public void checkClientTrusted(java.security.cert.X509Certificate[] c, String a) { }
+                    public void checkServerTrusted(java.security.cert.X509Certificate[] c, String a) { }
+                    public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+                }}, null);
+                try (java.net.Socket raw = new java.net.Socket()) {
+                    raw.connect(new java.net.InetSocketAddress(card.localIp, 47984), 4000);
+                    try (javax.net.ssl.SSLSocket ss = (javax.net.ssl.SSLSocket) ctx.getSocketFactory().createSocket(raw, card.localIp, 47984, true)) {
+                        ss.startHandshake();
+                        sb.append("TLS 47984：握手成功 ").append(ss.getSession().getProtocol()).append('\n');
+                    }
+                }
+            } catch (Exception e) {
+                sb.append("TLS 47984：失败 ").append(e).append('\n');
+            }
+
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setTitle("连接诊断")
+                    .setMessage(sb.toString())
+                    .setPositiveButton("知道了", null)
+                    .show());
+        }).start();
+    }
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }

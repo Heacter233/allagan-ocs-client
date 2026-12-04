@@ -70,9 +70,8 @@ public final class LoopbackProxy {
         int[][] tcpTarget = (tcpPairs == null || tcpPairs.length == 0) ? DEFAULT_TCP : tcpPairs;
         int[][] udpTarget = (udpPairs == null || udpPairs.length == 0) ? DEFAULT_UDP : udpPairs;
 
-        Route existing = routes.get(localIp);
-        if (existing != null) {
-            if (host.equals(existing.host)) return localIp;
+        // 每次都重建：端口表可能变（服务端重新分配），旧路由必须丢弃
+        if (routes.containsKey(localIp)) {
             stopRoute(localIp);
         }
 
@@ -165,7 +164,11 @@ public final class LoopbackProxy {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, Route> e : routes.entrySet()) {
             if (sb.length() > 0) sb.append(" | ");
-            sb.append(e.getKey()).append(" → ").append(e.getValue().host);
+            Route r = e.getValue();
+            int httpPort = 0;
+            for (int[] pair : r.tcp) if (pair[0] == 47989) httpPort = pair[1];
+            sb.append(e.getKey()).append(" → ").append(r.host)
+              .append(" (47989→").append(httpPort).append(")");
         }
         return sb.toString();
     }

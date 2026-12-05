@@ -40,13 +40,15 @@ public final class ResolverClient {
         public final double tunnelLatMs;
         public final String tunnelLoss;
         public final String tunnelCost;
+        /** PC 的 EasyTier 隧道 IP（P2P 模式用）。 */
+        public final String tunnelIp;
         Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason,
-                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost) {
+                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost, String tunnelIp) {
             this.host = host; this.port = port; this.ports = ports;
             this.quotaStatus = quotaStatus; this.quotaRemainBytes = quotaRemain; this.quotaTotalBytes = quotaTotal;
             this.quotaBlocked = blocked; this.quotaReason = reason;
             this.ipv6 = ipv6; this.tunnelProto = tunnelProto; this.tunnelLatMs = tunnelLatMs;
-            this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost;
+            this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost; this.tunnelIp = tunnelIp;
         }
     }
 
@@ -112,7 +114,7 @@ public final class ResolverClient {
             tLoss = t.optString("loss", "");
             tCost = t.optString("cost", "");
         }
-        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost);
+        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost, json.optString("tunnel_ip", ""));
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

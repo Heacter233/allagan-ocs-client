@@ -369,11 +369,32 @@ public class DeviceActivity extends Activity {
                     chosenMode = "relay";
                     runOnUiThread(() -> pathValue.setText("中继（手动指定）"));
                 } else if ("p2p".equals(mode)) {
-                    // P2P 未实现：明确回退中继，但如实告诉用户
-                    LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
-                    chosenMode = "udp";
-                    runOnUiThread(() -> toast("P2P 打洞尚未实现，本次走中继"));
-                    runOnUiThread(() -> pathValue.setText("中继（P2P 未实现，已回退）"));
+                    // P2P：需要手机侧已有 EasyTier 隧道，探测 PC 的隧道 IP 是否可达
+                    String tunnel = lastAddr == null ? "" : lastAddr.tunnelIp;
+                    String p2pTarget = (tunnel == null || tunnel.isEmpty()) ? "" : tunnel;
+                    boolean ok2 = false;
+                    if (!p2pTarget.isEmpty()) {
+                        java.net.Socket s2 = new java.net.Socket();
+                        try {
+                            s2.connect(new java.net.InetSocketAddress(java.net.InetAddress.getByName(p2pTarget), 47989), 1500);
+                            ok2 = true;
+                        } catch (Exception ignored) {
+                        } finally {
+                            try { s2.close(); } catch (Exception ignored) { }
+                        }
+                    }
+                    if (ok2) {
+                        LoopbackProxy.get().startRoute(card.localIp, p2pTarget, tcpMap, udpMap);
+                        chosenMode = "udp";
+                        runOnUiThread(() -> pathValue.setText("P2P（EasyTier 隧道）→ " + p2pTarget));
+                    } else {
+                        LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
+                        chosenMode = "relay";
+                        runOnUiThread(() -> toast(p2pTarget.isEmpty()
+                                ? "PC 未上报隧道 IP，无法 P2P；请先让 PC 连上中继网络"
+                                : "连不上 PC 隧道 " + p2pTarget + "：请先在手机安装并连接 EasyTier（内置版开发中）"));
+                        runOnUiThread(() -> pathValue.setText("中继（P2P 不可用，已回退）"));
+                    }
                 } else {
                     directV6 = probeIpv6();
                     if (directV6 == null && "v6".equals(mode)) {

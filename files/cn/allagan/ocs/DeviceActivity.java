@@ -434,6 +434,25 @@ public class DeviceActivity extends Activity {
         }).start();
     }
 
+    /** 通过端口转发真的取到 Sunshine 的 serverinfo，才算隧道可用。 */
+    private boolean forwarderReachesSunshine() {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", 14789), 1200);
+            s.setSoTimeout(1500);
+            java.io.OutputStream out = s.getOutputStream();
+            out.write(("GET /serverinfo HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").getBytes());
+            out.flush();
+            byte[] buf = new byte[5];
+            int n = s.getInputStream().read(buf);
+            return n >= 4 && new String(buf, 0, 4).equals("HTTP");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try { s.close(); } catch (Exception ignored) { }
+        }
+    }
+
     /** 逐个探测 PC 的 IPv6 地址，返回第一个能连上 47989 的；都不通用 null。 */
     private String probeIpv6() {
         ResolverClient.Address addr = lastAddr;
@@ -481,18 +500,14 @@ public class DeviceActivity extends Activity {
                         runOnUiThread(() -> pathValue.setText("中继（内置 EasyTier 不可用）"));
                     } else {
                         runOnUiThread(() -> pathValue.setText("正在启动内置 EasyTier…"));
-                        int rc = EasyTierNative.nativeStart(net, secret,
-                                "tcp://" + lastAddr.host + ":11020", "");
+                        int rc = EasyTierNative.lastStartCode == 0 ? 0
+                                : EasyTierNative.nativeStart(net, secret,
+                                        "tcp://" + lastAddr.host + ":11020", "");
                         boolean up = false;
-                        for (int i = 0; i < 20 && rc == 0; i++) {
-                            java.net.Socket s2 = new java.net.Socket();
-                            try {
-                                s2.connect(new java.net.InetSocketAddress("127.0.0.1", 14789), 1000);
+                        for (int i = 0; i < 30 && rc == 0; i++) {
+                            if (forwarderReachesSunshine()) {
                                 up = true;
                                 break;
-                            } catch (Exception ignored) {
-                            } finally {
-                                try { s2.close(); } catch (Exception ignored) { }
                             }
                             try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
                         }

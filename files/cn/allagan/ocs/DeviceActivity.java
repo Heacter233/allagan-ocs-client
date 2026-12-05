@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.net.VpnService;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -48,6 +49,8 @@ public class DeviceActivity extends Activity {
     private TextView hint;
     private volatile ResolverClient.Address lastAddr;
     private volatile String chosenMode = "relay";
+    private boolean vpnAttempted = false;
+    private static final int REQ_VPN = 0xE7;
 
     private ComputerManagerService.ComputerManagerBinder managerBinder;
     private AlertDialog pairingDialog;
@@ -349,6 +352,84 @@ public class DeviceActivity extends Activity {
         }).start();
     }
 
+    /** 先申请 VPN 权限（必要时要用户在系统弹窗点同意），再启动内置 EasyTier，然后重试连接。 */
+    private void startVpnThenRetry() {
+        try {
+            if (EasyTierManager.isRunning()) {
+                waitTunnelThenRetry();
+                return;
+            }
+            if (lastAddr == null || lastAddr.netName == null || lastAddr.netName.isEmpty()) {
+                toast("服务端没有下发 EasyTier 网络信息，无法内置 P2P");
+                return;
+            }
+            Intent prep = VpnService.prepare(this);
+            if (prep != null) {
+                startActivityForResult(prep, REQ_VPN);
+            } else {
+                launchEasyTier();
+            }
+        } catch (Exception e) {
+            toast("启动 VPN 失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_VPN) {
+            if (resultCode == RESULT_OK) {
+                launchEasyTier();
+            } else {
+                toast("未授权 VPN，P2P 不可用");
+                pathValue.setText("中继（未授权 VPN）");
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void launchEasyTier() {
+        String peers = "tcp://" + lastAddr.host + ":11020";
+        int rc = EasyTierManager.start(this, lastAddr.netName, lastAddr.netSecret, peers, "10.126.127.250/24");
+        if (rc != EasyTierManager.RESULT_OK) {
+            toast("EasyTier 启动失败：" + EasyTierManager.statusText());
+            pathValue.setText("中继（EasyTier 启动失败）");
+            return;
+        }
+        waitTunnelThenRetry();
+    }
+
+    /** 等隧道就绪（最多 25 秒），然后重新走一次连接流程。 */
+    private void waitTunnelThenRetry() {
+        new Thread(() -> {
+            String target = lastAddr == null ? "" : lastAddr.tunnelIp;
+            if (target == null || target.isEmpty()) target = "10.126.127.2";
+            boolean ok = false;
+            for (int i = 0; i < 25; i++) {
+                java.net.Socket s = new java.net.Socket();
+                try {
+                    s.connect(new java.net.InetSocketAddress(java.net.InetAddress.getByName(target), 47989), 1200);
+                    ok = true;
+                    break;
+                } catch (Exception ignored) {
+                } finally {
+                    try { s.close(); } catch (Exception ignored) { }
+                }
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
+            }
+            final boolean ready = ok;
+            runOnUiThread(() -> {
+                if (ready) {
+                    pathValue.setText("内置 EasyTier 已就绪，正在重连…");
+                    connect();
+                } else {
+                    toast("隧道 25 秒内未就绪：" + EasyTierManager.statusText());
+                    pathValue.setText("中继（隧道未就绪，已回退）");
+                }
+            });
+        }).start();
+    }
+
     /** 逐个探测 PC 的 IPv6 地址，返回第一个能连上 47989 的；都不通用 null。 */
     private String probeIpv6() {
         ResolverClient.Address addr = lastAddr;
@@ -405,11 +486,19 @@ public class DeviceActivity extends Activity {
                         chosenMode = "udp";
                         runOnUiThread(() -> pathValue.setText("P2P（EasyTier 隧道）→ " + p2pTarget));
                     } else {
+                        if (!vpnAttempted) {
+                            vpnAttempted = true;
+                            runOnUiThread(() -> {
+                                pathValue.setText("正在启动内置 EasyTier…");
+                                startVpnThenRetry();
+                            });
+                            return;
+                        }
                         LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
                         chosenMode = "relay";
                         runOnUiThread(() -> toast(p2pTarget.isEmpty()
                                 ? "PC 未上报隧道 IP，无法 P2P；请先让 PC 连上中继网络"
-                                : "连不上 PC 隧道 " + p2pTarget + "：请先在手机安装并连接 EasyTier（内置版开发中）"));
+                                : "内置 EasyTier 起不来或连不上 PC 隧道 " + p2pTarget + "，已回退中继"));
                         runOnUiThread(() -> pathValue.setText("中继（P2P 不可用，已回退）"));
                     }
                 } else {

@@ -42,13 +42,16 @@ public final class ResolverClient {
         public final String tunnelCost;
         /** PC 的 EasyTier 隧道 IP（P2P 模式用）。 */
         public final String tunnelIp;
+        /** EasyTier 网络名/密钥（服务端下发，用于内置 P2P 隧道）。 */
+        public final String netName;
+        public final String netSecret;
         Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason,
-                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost, String tunnelIp) {
+                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost, String tunnelIp, String netName, String netSecret) {
             this.host = host; this.port = port; this.ports = ports;
             this.quotaStatus = quotaStatus; this.quotaRemainBytes = quotaRemain; this.quotaTotalBytes = quotaTotal;
             this.quotaBlocked = blocked; this.quotaReason = reason;
             this.ipv6 = ipv6; this.tunnelProto = tunnelProto; this.tunnelLatMs = tunnelLatMs;
-            this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost; this.tunnelIp = tunnelIp;
+            this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost; this.tunnelIp = tunnelIp; this.netName = netName; this.netSecret = netSecret;
         }
     }
 
@@ -114,7 +117,15 @@ public final class ResolverClient {
             tLoss = t.optString("loss", "");
             tCost = t.optString("cost", "");
         }
-        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost, json.optString("tunnel_ip", ""));
+        String netName = "";
+        String netSecret = "";
+        JSONObject net = json.optJSONObject("net");
+        if (net != null) {
+            netName = net.optString("name", "");
+            netSecret = net.optString("secret", "");
+        }
+        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost,
+                json.optString("tunnel_ip", ""), netName, netSecret);
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

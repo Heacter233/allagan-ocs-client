@@ -47,6 +47,7 @@ public class DeviceActivity extends Activity {
     private TextView serverValue;
     private TextView hint;
     private volatile ResolverClient.Address lastAddr;
+    private volatile String chosenMode = "relay";
 
     private ComputerManagerService.ComputerManagerBinder managerBinder;
     private AlertDialog pairingDialog;
@@ -356,9 +357,24 @@ public class DeviceActivity extends Activity {
         Toast.makeText(this, "正在连接…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                // 按选择的模式决定上游
+                // 按选择的模式重建上游路由（每次连接都重建，避免沿用上一次的路径）
+                final int[][] maps = Config.parseMap(card.ports);
+                final int[][] tcpMap = maps != null ? Config.tcpPart(maps) : Config.tcpMap(this);
+                final int[][] udpMap = maps != null ? Config.udpPart(maps) : Config.udpMap(this);
+
                 String directV6 = null;
-                if ("v6".equals(mode) || "auto".equals(mode)) {
+                if ("relay".equals(mode)) {
+                    // 强制中继：直接把上游指回服务器
+                    LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
+                    chosenMode = "relay";
+                    runOnUiThread(() -> pathValue.setText("中继（手动指定）"));
+                } else if ("p2p".equals(mode)) {
+                    // P2P 未实现：明确回退中继，但如实告诉用户
+                    LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
+                    chosenMode = "udp";
+                    runOnUiThread(() -> toast("P2P 打洞尚未实现，本次走中继"));
+                    runOnUiThread(() -> pathValue.setText("中继（P2P 未实现，已回退）"));
+                } else {
                     directV6 = probeIpv6();
                     if (directV6 == null && "v6".equals(mode)) {
                         ResolverClient.Address a = lastAddr;
@@ -369,28 +385,24 @@ public class DeviceActivity extends Activity {
                         // 手动模式：探测不通也按第一个地址硬连一次
                         directV6 = a.ipv6.get(0);
                     }
-                } else if ("p2p".equals(mode)) {
-                    runOnUiThread(() -> toast("P2P 打洞尚未实现，本次走中继"));
+                    if (directV6 != null) {
+                        LoopbackProxy.get().startRoute(card.localIp, directV6, tcpMap, udpMap);
+                        chosenMode = "ipv6";
+                        final String v6 = directV6;
+                        runOnUiThread(() -> pathValue.setText("IPv6 直连 → " + v6));
+                    } else {
+                        LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
+                        chosenMode = "relay";
+                        runOnUiThread(() -> pathValue.setText("中继（IPv6 不可达）"));
+                    }
                 }
                 final String chosenV6 = directV6;
-                if (chosenV6 != null) {
-                    int[][] fromServer = Config.parseMap(card.ports);
-                    int[][] tcpMap = fromServer != null ? Config.tcpPart(fromServer) : Config.tcpMap(this);
-                    int[][] udpMap = fromServer != null ? Config.udpPart(fromServer) : Config.udpMap(this);
-                    LoopbackProxy.get().startRoute(card.localIp, chosenV6, tcpMap, udpMap);
-                    runOnUiThread(() -> pathValue.setText("IPv6 直连 → " + chosenV6));
-                } else {
-                    runOnUiThread(() -> pathValue.setText("中继（IPv6 不可达）"));
-                }
                 ComputerDetails probe = new ComputerDetails();
                 probe.manualAddress = new ComputerDetails.AddressTuple(card.localIp, 47989);
                 boolean ok = managerBinder.addComputerBlocking(probe);
                 if (!ok && chosenV6 != null) {
                     // 直连握手失败（可能 47984 被防火墙拦）→ 回落中继再试一次
-                    int[][] fromServer2 = Config.parseMap(card.ports);
-                    LoopbackProxy.get().startRoute(card.localIp, card.host,
-                            fromServer2 != null ? Config.tcpPart(fromServer2) : Config.tcpMap(this),
-                            fromServer2 != null ? Config.udpPart(fromServer2) : Config.udpMap(this));
+                    LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
                     runOnUiThread(() -> pathValue.setText("中继（IPv6 握手失败，已回退）"));
                     ok = managerBinder.addComputerBlocking(probe);
                 }
@@ -468,11 +480,7 @@ public class DeviceActivity extends Activity {
 
     /** 实际生效的模式（用于会话上报）。 */
     private String effectiveMode() {
-        if ("v6".equals(mode)) return "ipv6";
-        if ("p2p".equals(mode)) return "udp";
-        if ("relay".equals(mode)) return "relay";
-        // auto：探测通了就是 ipv6，否则中继
-        return (pathValue != null && pathValue.getText().toString().startsWith("IPv6 直连可用")) ? "ipv6" : "relay";
+        return chosenMode == null ? "relay" : chosenMode;
     }
 
     private static String human(long bytes) {

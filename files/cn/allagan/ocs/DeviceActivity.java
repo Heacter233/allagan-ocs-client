@@ -458,11 +458,21 @@ public class DeviceActivity extends Activity {
     }
 
     private void openAppList(String uuid) {
+        OcsSession.remember(this, card.code, effectiveMode());
         runOnUiThread(() -> {
             Intent i = new Intent(this, AppView.class);
             i.putExtra(AppView.UUID_EXTRA, uuid);
             startActivity(i);
         });
+    }
+
+    /** 实际生效的模式（用于会话上报）。 */
+    private String effectiveMode() {
+        if ("v6".equals(mode)) return "ipv6";
+        if ("p2p".equals(mode)) return "udp";
+        if ("relay".equals(mode)) return "relay";
+        // auto：探测通了就是 ipv6，否则中继
+        return (pathValue != null && pathValue.getText().toString().startsWith("IPv6 直连可用")) ? "ipv6" : "relay";
     }
 
     private static String human(long bytes) {

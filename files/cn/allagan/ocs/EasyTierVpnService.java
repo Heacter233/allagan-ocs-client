@@ -157,12 +157,14 @@ public class EasyTierVpnService extends VpnService {
                 fail("启动 EasyTier 内核失败，错误码 " + rc);
                 return;
             }
+            EasyTierNative.lastStartCode = rc;
             nativeStarted = true;
 
             // 4. 把 fd 交给内核。
             boolean accepted;
             try {
                 accepted = EasyTierNative.nativeSetTunFd(pfd.getFd());
+                EasyTierNative.lastFdOk = accepted;
             } catch (Throwable t) {
                 closeQuietly(pfd);
                 stopNative();

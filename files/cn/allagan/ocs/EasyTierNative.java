@@ -22,6 +22,8 @@ public final class EasyTierNative {
     private static final String LIBRARY_NAME = "ocs_easytier_jni";
 
     /** 原生库是否加载成功；为 false 时不要调用任何 native 方法。 */
+    public static volatile int lastStartCode = -99;
+    public static volatile boolean lastFdOk = false;
     public static volatile boolean loaded = false;
 
     /** 加载失败原因（成功时为 null）。 */

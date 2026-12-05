@@ -320,7 +320,7 @@ public class DeviceActivity extends Activity {
         if (typeValue != null) {
             if ("auto".equals(key)) typeValue.setText("自动（IPv6 优先）");
             else if ("v6".equals(key)) typeValue.setText("IPv6 直连（手动）");
-            else if ("p2p".equals(key)) typeValue.setText("P2P 打洞（尚未实现）");
+            else if ("p2p".equals(key)) typeValue.setText("P2P（内置 EasyTier）");
             else typeValue.setText("中继（手动）");
         }
         startProbe();
@@ -423,8 +423,12 @@ public class DeviceActivity extends Activity {
                     pathValue.setText("内置 EasyTier 已就绪，正在重连…");
                     connect();
                 } else {
-                    toast("隧道 25 秒内未就绪：" + EasyTierManager.statusText());
-                    pathValue.setText("中继（隧道未就绪，已回退）");
+                    String diag = "start=" + EasyTierNative.lastStartCode
+                            + " fd=" + EasyTierNative.lastFdOk
+                            + " err=" + (EasyTierVpnService.lastError == null ? "无" : EasyTierVpnService.lastError)
+                            + " (" + EasyTierManager.statusText() + ")";
+                    toast("隧道未就绪：" + diag);
+                    pathValue.setText("中继（隧道未就绪）");
                 }
             });
         }).start();

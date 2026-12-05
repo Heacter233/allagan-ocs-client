@@ -137,6 +137,23 @@ public class DeviceActivity extends Activity {
         probeButton.setTextSize(12);
         probeButton.setPadding(0, dp(10), 0, 0);
         probeButton.setOnClickListener(v -> startProbe());
+
+        TextView buttonReport = new TextView(this);
+        buttonReport.setText("测试会话上报");
+        buttonReport.setTextColor(Color.parseColor("#9DB6CF"));
+        buttonReport.setTextSize(12);
+        buttonReport.setPadding(0, dp(8), 0, 0);
+        buttonReport.setOnClickListener(v -> {
+            buttonReport.setEnabled(false);
+            new Thread(() -> {
+                String r = OcsSession.test(this, 1920, 1080, 60, 15);
+                runOnUiThread(() -> {
+                    buttonReport.setEnabled(true);
+                    toast("上报结果：" + r);
+                });
+            }).start();
+        });
+        panel.addView(buttonReport);
         panel.addView(probeButton);
 
         // 连接模式：自动 / IPv6 / P2P / 中继

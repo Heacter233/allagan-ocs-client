@@ -1,6 +1,8 @@
 package cn.allagan.ocs;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.SharedPreferences;
 
 import java.io.OutputStream;
@@ -18,6 +20,9 @@ public final class OcsSession {
     private static final String KEY_CODE = "code";
     private static final String KEY_MODE = "mode";
 
+    private static Handler sKeepAlive;
+    private static Runnable sKeepAliveTask;
+
     private OcsSession() { }
 
     public static void remember(Context ctx, String code, String mode) {
@@ -25,16 +30,39 @@ public final class OcsSession {
         sp.edit().putString(KEY_CODE, code).putString(KEY_MODE, mode).apply();
     }
 
-    public static void reportStart(Context ctx, int width, int height, int fps, double bitrateMbps) {
+    public static void reportStart(final Context ctx, final int width, final int height, final int fps, final double bitrateMbps) {
         final String code = code(ctx);
         if (code.isEmpty()) return;
         final String mode = mode(ctx);
-        post(ctx, "{\"code\":\"" + code + "\",\"action\":\"start\",\"mode\":\"" + mode + "\""
+        final String body = "{\"code\":\"" + code + "\",\"action\":\"start\",\"mode\":\"" + mode + "\""
                 + ",\"width\":" + width + ",\"height\":" + height
-                + ",\"fps\":" + fps + ",\"bitrate_mbps\":" + String.format(java.util.Locale.US, "%.1f", bitrateMbps) + "}");
+                + ",\"fps\":" + fps + ",\"bitrate_mbps\":" + String.format(java.util.Locale.US, "%.1f", bitrateMbps) + "}";
+        post(ctx, body);
+
+        // 串流期间每 60 秒续报一次，服务端据此认定会话仍在进行
+        try {
+            stopKeepAlive();
+            sKeepAlive = new Handler(Looper.getMainLooper());
+            sKeepAliveTask = new Runnable() {
+                @Override public void run() {
+                    post(ctx, body);
+                    if (sKeepAlive != null) sKeepAlive.postDelayed(this, 60_000);
+                }
+            };
+            sKeepAlive.postDelayed(sKeepAliveTask, 60_000);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void stopKeepAlive() {
+        try {
+            if (sKeepAlive != null && sKeepAliveTask != null) sKeepAlive.removeCallbacks(sKeepAliveTask);
+        } catch (Throwable ignored) { }
+        sKeepAlive = null;
+        sKeepAliveTask = null;
     }
 
     public static void reportStop(Context ctx) {
+        stopKeepAlive();
         final String code = code(ctx);
         if (code.isEmpty()) return;
         post(ctx, "{\"code\":\"" + code + "\",\"action\":\"stop\"}");

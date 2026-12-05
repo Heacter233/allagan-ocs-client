@@ -471,39 +471,46 @@ public class DeviceActivity extends Activity {
                     chosenMode = "relay";
                     runOnUiThread(() -> pathValue.setText("中继（手动指定）"));
                 } else if ("p2p".equals(mode)) {
-                    // P2P：需要手机侧已有 EasyTier 隧道，探测 PC 的隧道 IP 是否可达
-                    String tunnel = lastAddr == null ? "" : lastAddr.tunnelIp;
-                    String p2pTarget = (tunnel == null || tunnel.isEmpty()) ? "" : tunnel;
-                    boolean ok2 = false;
-                    if (!p2pTarget.isEmpty()) {
-                        java.net.Socket s2 = new java.net.Socket();
-                        try {
-                            s2.connect(new java.net.InetSocketAddress(java.net.InetAddress.getByName(p2pTarget), 47989), 1500);
-                            ok2 = true;
-                        } catch (Exception ignored) {
-                        } finally {
-                            try { s2.close(); } catch (Exception ignored) { }
-                        }
-                    }
-                    if (ok2) {
-                        LoopbackProxy.get().startRoute(card.localIp, p2pTarget, tcpMap, udpMap);
-                        chosenMode = "udp";
-                        runOnUiThread(() -> pathValue.setText("P2P（EasyTier 隧道）→ " + p2pTarget));
-                    } else {
-                        if (!vpnAttempted) {
-                            vpnAttempted = true;
-                            runOnUiThread(() -> {
-                                pathValue.setText("正在启动内置 EasyTier…");
-                                startVpnThenRetry();
-                            });
-                            return;
-                        }
+                    // 内置 EasyTier：端口转发模式（不需要 VPN 授权）
+                    String net = lastAddr == null ? "" : lastAddr.netName;
+                    String secret = lastAddr == null ? "" : lastAddr.netSecret;
+                    if (!EasyTierNative.loaded || net == null || net.isEmpty()) {
                         LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
                         chosenMode = "relay";
-                        runOnUiThread(() -> toast(p2pTarget.isEmpty()
-                                ? "PC 未上报隧道 IP，无法 P2P；请先让 PC 连上中继网络"
-                                : "内置 EasyTier 起不来或连不上 PC 隧道 " + p2pTarget + "，已回退中继"));
-                        runOnUiThread(() -> pathValue.setText("中继（P2P 不可用，已回退）"));
+                        runOnUiThread(() -> toast("内置 EasyTier 不可用（库未加载或服务端没下发网络），已回退中继"));
+                        runOnUiThread(() -> pathValue.setText("中继（内置 EasyTier 不可用）"));
+                    } else {
+                        runOnUiThread(() -> pathValue.setText("正在启动内置 EasyTier…"));
+                        int rc = EasyTierNative.nativeStart(net, secret,
+                                "tcp://" + lastAddr.host + ":11020", "");
+                        boolean up = false;
+                        for (int i = 0; i < 20 && rc == 0; i++) {
+                            java.net.Socket s2 = new java.net.Socket();
+                            try {
+                                s2.connect(new java.net.InetSocketAddress("127.0.0.1", 14789), 1000);
+                                up = true;
+                                break;
+                            } catch (Exception ignored) {
+                            } finally {
+                                try { s2.close(); } catch (Exception ignored) { }
+                            }
+                            try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
+                        }
+                        if (up) {
+                            int[][] pfTcp = new int[][]{{47984, 14784}, {47989, 14789}, {48010, 14790}};
+                            int[][] pfUdp = new int[][]{{47998, 14798}, {47999, 14799}, {48000, 14800}};
+                            LoopbackProxy.get().startRoute(card.localIp, "127.0.0.1", pfTcp, pfUdp);
+                            chosenMode = "udp";
+                            runOnUiThread(() -> pathValue.setText("P2P（内置 EasyTier 端口转发）"));
+                        } else {
+                            EasyTierNative.nativeStop();
+                            LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
+                            chosenMode = "relay";
+                            final int rcF = rc;
+                            runOnUiThread(() -> toast("内置 EasyTier 未就绪（start=" + rcF
+                                    + " fd/port 未通），已回退中继"));
+                            runOnUiThread(() -> pathValue.setText("中继（P2P 未就绪，已回退）"));
+                        }
                     }
                 } else {
                     directV6 = probeIpv6();

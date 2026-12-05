@@ -41,6 +41,9 @@ public class DeviceActivity extends Activity {
     private TextView pathValue;
     private TextView tunnelValue;
     private TextView probeButton;
+    private FrameLayout connectCard;
+    private TextView connectLabel;
+    private boolean connecting = false;
     private String mode = "auto";
     private final java.util.Map<String, TextView> chips = new java.util.HashMap<>();
     private TextView relayValue;
@@ -187,7 +190,9 @@ public class DeviceActivity extends Activity {
         clp.topMargin = dp(28);
         connect.setLayoutParams(clp);
 
+        connectCard = connect;
         TextView connectText = new TextView(this);
+        connectLabel = connectText;
         connectText.setText("连接");
         connectText.setTextColor(Color.parseColor("#EAF4FF"));
         connectText.setTextSize(20);
@@ -195,7 +200,7 @@ public class DeviceActivity extends Activity {
         connectText.setGravity(Gravity.CENTER);
         connect.addView(connectText, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        connect.setOnClickListener(v -> connect());
+        connect.setOnClickListener(v -> { if (!connecting) connect(); });
         root.addView(connect);
 
         hint = new TextView(this);
@@ -324,6 +329,17 @@ public class DeviceActivity extends Activity {
             else typeValue.setText("中继（手动）");
         }
         startProbe();
+    }
+
+    private void setBusy(boolean busy) {
+        connecting = busy;
+        try {
+            if (connectCard != null) connectCard.setEnabled(!busy);
+            if (connectLabel != null) {
+                connectLabel.setText(busy ? "连接中…" : "连接");
+                connectLabel.setAlpha(busy ? 0.55f : 1f);
+            }
+        } catch (Exception ignored) { }
     }
 
     private void startProbe() {
@@ -471,8 +487,11 @@ public class DeviceActivity extends Activity {
         return null;
     }
     private void connect() {
+        if (connecting) return;
+        setBusy(true);
         if (managerBinder == null) {
             Toast.makeText(this, "设备服务还没就绪，稍等一下", Toast.LENGTH_SHORT).show();
+            setBusy(false);
             return;
         }
         Toast.makeText(this, "正在连接…", Toast.LENGTH_SHORT).show();
@@ -522,8 +541,8 @@ public class DeviceActivity extends Activity {
                             LoopbackProxy.get().startRoute(card.localIp, card.host, tcpMap, udpMap);
                             chosenMode = "relay";
                             final int rcF = rc;
-                            runOnUiThread(() -> toast("内置 EasyTier 未就绪（start=" + rcF
-                                    + " fd/port 未通），已回退中继"));
+                            runOnUiThread(() -> { toast("内置 EasyTier 未就绪（start=" + rcF
+                                    + " fd/port 未通），已回退中继"); setBusy(false); });
                             runOnUiThread(() -> pathValue.setText("中继（P2P 未就绪，已回退）"));
                         }
                     }
@@ -560,12 +579,12 @@ public class DeviceActivity extends Activity {
                     ok = managerBinder.addComputerBlocking(probe);
                 }
                 if (!ok) {
-                    runOnUiThread(() -> Toast.makeText(this, "添加失败：连不上 " + card.localIp + " 代理", Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> { Toast.makeText(this, "添加失败：连不上 " + card.localIp + " 代理", Toast.LENGTH_LONG).show(); setBusy(false); });
                     return;
                 }
                 ComputerDetails details = managerBinder.getComputer(probe.uuid);
                 if (details == null) {
-                    runOnUiThread(() -> Toast.makeText(this, "设备未登记，请重试", Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> { Toast.makeText(this, "设备未登记，请重试", Toast.LENGTH_LONG).show(); setBusy(false); });
                     return;
                 }
                 if (details.pairState == PairState.PAIRED) {
@@ -574,7 +593,7 @@ public class DeviceActivity extends Activity {
                     doPair(details);
                 }
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "连接失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> { Toast.makeText(this, "连接失败：" + e.getMessage(), Toast.LENGTH_LONG).show(); setBusy(false); });
             }
         }).start();
     }
@@ -607,12 +626,13 @@ public class DeviceActivity extends Activity {
                     managerBinder.invalidateStateForComputer(computer.uuid);
                     openAppList(computer.uuid);
                 } else {
-                    runOnUiThread(() -> Toast.makeText(this, "配对失败：" + state, Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> { Toast.makeText(this, "配对失败：" + state, Toast.LENGTH_LONG).show(); setBusy(false); });
                 }
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (pairingDialog != null) { pairingDialog.dismiss(); pairingDialog = null; }
                     Toast.makeText(this, "配对出错：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                    setBusy(false);
                 });
             }
         }).start();

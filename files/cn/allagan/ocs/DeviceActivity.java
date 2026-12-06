@@ -44,6 +44,7 @@ public class DeviceActivity extends Activity {
     private FrameLayout connectCard;
     private TextView connectLabel;
     private boolean connecting = false;
+    private MagicCircleView magic;
     private String mode = "auto";
     private final java.util.Map<String, TextView> chips = new java.util.HashMap<>();
     private TextView relayValue;
@@ -80,6 +81,18 @@ public class DeviceActivity extends Activity {
         setContentView(buildUi());
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection, BIND_AUTO_CREATE);
         refreshRelayInfo();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 之前返回后仍显示“连接中”的根因：connecting 只在连接时置位，页面回来不复位
+        if (connecting) {
+            connecting = false;
+            if (connectLabel != null) connectLabel.setText("连接");
+            if (connectCard != null) connectCard.setAlpha(1f);
+            if (magic != null) magic.setConnecting(false);
+        }
     }
 
     @Override
@@ -190,6 +203,9 @@ public class DeviceActivity extends Activity {
         clp.topMargin = dp(28);
         connect.setLayoutParams(clp);
 
+        magic = new MagicCircleView(this);
+        connect.addView(magic, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         connectCard = connect;
         TextView connectText = new TextView(this);
         connectLabel = connectText;
@@ -200,7 +216,7 @@ public class DeviceActivity extends Activity {
         connectText.setGravity(Gravity.CENTER);
         connect.addView(connectText, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        connect.setOnClickListener(v -> { if (!connecting) connect(); });
+        connect.setOnClickListener(v -> { if (magic != null) magic.pulsePress(); if (!connecting) connect(); });
         root.addView(connect);
 
         hint = new TextView(this);
@@ -333,6 +349,7 @@ public class DeviceActivity extends Activity {
 
     private void setBusy(boolean busy) {
         connecting = busy;
+        if (magic != null) magic.setConnecting(busy);
         try {
             if (connectCard != null) connectCard.setEnabled(!busy);
             if (connectLabel != null) {

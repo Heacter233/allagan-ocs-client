@@ -88,9 +88,14 @@ public final class OcsSession {
                 + ",\"fps\":" + fps + ",\"bitrate_mbps\":" + String.format(java.util.Locale.US, "%.1f", bitrateMbps) + "}";
         try {
             String endpoint = Config.resolveEndpoint(ctx);
-            String base = endpoint.endsWith("/resolve")
-                    ? endpoint.substring(0, endpoint.length() - "/resolve".length())
-                    : endpoint;
+            // 端点可能是 /resolve 或 /announce：统一取 scheme://authority，别把路径拼进去
+            String base;
+            try {
+                java.net.URI u = java.net.URI.create(endpoint);
+                base = u.getScheme() + "://" + u.getAuthority();
+            } catch (Exception e) {
+                base = endpoint;
+            }
             HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/session").openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(5000);

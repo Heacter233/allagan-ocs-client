@@ -202,6 +202,8 @@ public class CardsActivity extends Activity {
                     .setNeutralButton("诊断连接", (d, w) -> diagnose(card))
                     .setPositiveButton("删除", (d, w) -> {
                         LoopbackProxy.get().stopRoute(card.localIp);
+                        // 顺带让服务端解绑这个用户码：只删本地会让服务器一直留着旧机记录
+                        OcsSession.reportUnbind(this, card.code);
                         OcsCard.remove(this, card.code);
                         renderCards();
                     })

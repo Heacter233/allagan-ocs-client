@@ -65,6 +65,50 @@ public final class EasyTierNative {
     public static native int nativeStart(String network, String secret, String peers, String ipv4);
 
     /**
+     * 带打洞模式的启动（新签名）。
+     *
+     * @param mode tcp（默认，禁用 UDP 打洞）/ udp / auto
+     * @return 0 表示成功发起，非 0 为错误码
+     */
+    public static native int nativeStartEx(String network, String secret, String peers, String ipv4, String mode);
+
+    /**
+     * 把 EasyTier 内核自己的日志写进指定文件（DEBUG 模式用）。
+     *
+     * @param path 日志文件绝对路径
+     * @return true 表示已接上
+     */
+    public static native boolean nativeStartLogFile(String path);
+
+    /**
+     * 尽力把内核日志接到文件；旧 so 没有这个方法时安静跳过。
+     */
+    public static boolean logToFile(String path) {
+        if (path == null || path.trim().isEmpty()) return false;
+        try {
+            return nativeStartLogFile(path);
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "内核日志落文件不可用（旧 so）", e);
+            return false;
+        } catch (Throwable t) {
+            Log.w(TAG, "内核日志落文件失败", t);
+            return false;
+        }
+    }
+
+    /**
+     * 优先走带模式的版本；旧内核库没有 nativeStartEx 时退回四参数版本（模式被忽略）。
+     */
+    public static int start(String network, String secret, String peers, String ipv4, String mode) {
+        try {
+            return nativeStartEx(network, secret, peers, ipv4, mode);
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "nativeStartEx 不可用，退回 nativeStart（P2P 模式参数被忽略）", e);
+            return nativeStart(network, secret, peers, ipv4);
+        }
+    }
+
+    /**
      * 把已经建立的 tun 文件描述符交给内核。
      *
      * @param fd VpnService 返回的 fd

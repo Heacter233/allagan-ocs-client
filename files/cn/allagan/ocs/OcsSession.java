@@ -78,6 +78,21 @@ public final class OcsSession {
     }
 
 
+    /** 端点可能是 /resolve 或 /announce：统一取 scheme://authority，别把路径拼进去。 */
+    private static String baseUrl(Context ctx) {
+        String endpoint = Config.resolveEndpoint(ctx);
+        if (endpoint == null) return null;
+        try {
+            java.net.URI u = java.net.URI.create(endpoint.trim());
+            if (u.getScheme() != null && u.getAuthority() != null) {
+                return u.getScheme() + "://" + u.getAuthority();
+            }
+        } catch (Exception ignored) {
+        }
+        return endpoint;
+    }
+
+
     /** 同步发一次会话上报，返回 "HTTP 200 ok" 之类的可读结果（给诊断按钮用）。 */
     public static String test(Context ctx, int width, int height, int fps, double bitrateMbps) {
         String code = code(ctx);
@@ -87,15 +102,8 @@ public final class OcsSession {
                 + ",\"width\":" + width + ",\"height\":" + height
                 + ",\"fps\":" + fps + ",\"bitrate_mbps\":" + String.format(java.util.Locale.US, "%.1f", bitrateMbps) + "}";
         try {
-            String endpoint = Config.resolveEndpoint(ctx);
-            // 端点可能是 /resolve 或 /announce：统一取 scheme://authority，别把路径拼进去
-            String base;
-            try {
-                java.net.URI u = java.net.URI.create(endpoint);
-                base = u.getScheme() + "://" + u.getAuthority();
-            } catch (Exception e) {
-                base = endpoint;
-            }
+            String base = baseUrl(ctx);
+            if (base == null) return "没有可用的地址服务";
             HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/session").openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(5000);
@@ -107,20 +115,25 @@ public final class OcsSession {
             }
             int rc = conn.getResponseCode();
             conn.disconnect();
+            OcsDebug.event("SESSION", "test → " + base + "/api/session HTTP " + rc);
             return "HTTP " + rc + "（" + base + "）";
         } catch (Exception e) {
+            OcsDebug.event("SESSION", "test 失败", e);
             return "失败：" + e;
         }
     }
 
     private static void post(final Context ctx, final String body) {
         new Thread(() -> {
+            long t0 = System.currentTimeMillis();
             try {
-                String endpoint = Config.resolveEndpoint(ctx);
-                String base = endpoint.endsWith("/resolve")
-                        ? endpoint.substring(0, endpoint.length() - "/resolve".length())
-                        : endpoint;
-                HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/session").openConnection();
+                String base = baseUrl(ctx);
+                if (base == null) {
+                    OcsDebug.event("SESSION", "跳过上报：没有地址服务");
+                    return;
+                }
+                String url = base + "/api/session";
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(4000);
                 conn.setReadTimeout(4000);
@@ -129,9 +142,12 @@ public final class OcsSession {
                 try (OutputStream out = conn.getOutputStream()) {
                     out.write(body.getBytes(StandardCharsets.UTF_8));
                 }
-                conn.getResponseCode();
+                int rc = conn.getResponseCode();
                 conn.disconnect();
-            } catch (Exception ignored) {
+                OcsDebug.event("SESSION", "POST " + url + " HTTP " + rc + " · "
+                        + (System.currentTimeMillis() - t0) + "ms · " + body);
+            } catch (Exception e) {
+                OcsDebug.event("SESSION", "POST 失败 · " + (System.currentTimeMillis() - t0) + "ms · " + body, e);
             }
         }).start();
     }

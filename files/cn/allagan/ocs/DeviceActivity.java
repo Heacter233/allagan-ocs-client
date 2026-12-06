@@ -519,9 +519,15 @@ public class DeviceActivity extends Activity {
                         runOnUiThread(() -> pathValue.setText("中继（内置 EasyTier 不可用）"));
                     } else {
                         runOnUiThread(() -> pathValue.setText("正在启动内置 EasyTier…"));
+                        if (OcsDebug.recording()) {
+                            EasyTierNative.logToFile(OcsDebug.lastFilePath(getApplicationContext()));
+                        }
+                        OcsDebug.event("ET", "内置 EasyTier 启动 · net=" + net + " · peer=" + lastAddr.host
+                                + ":11020 · " + Config.describeP2p(Config.p2pMode(this)));
                         int rc = EasyTierNative.lastStartCode == 0 ? 0
-                                : EasyTierNative.nativeStart(net, secret,
-                                        "tcp://" + lastAddr.host + ":11020", "");
+                                : EasyTierNative.start(net, secret,
+                                        "tcp://" + lastAddr.host + ":11020", "", Config.p2pMode(this));
+                        OcsDebug.event("ET", "nativeStart rc=" + rc);
                         boolean up = false;
                         for (int i = 0; i < 30 && rc == 0; i++) {
                             if (forwarderReachesSunshine()) {
@@ -530,6 +536,7 @@ public class DeviceActivity extends Activity {
                             }
                             try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
                         }
+                        OcsDebug.event("ET", "端口转发可达=" + up + "（30 秒内探测 47989）");
                         if (up) {
                             int[][] pfTcp = new int[][]{{47984, 14784}, {47989, 14789}, {48010, 14790}};
                             int[][] pfUdp = new int[][]{{47998, 14798}, {47999, 14799}, {48000, 14800}};

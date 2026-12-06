@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -110,9 +111,30 @@ public class ResolverActivity extends Activity {
         notice.setPadding(0, dp(16), 0, 0);
         notice.setText("基于 Moonlight / 阿西西 修改 · GPL-3.0 · 非官方版本\n"
                 + "上游源码：github.com/Axixi2233/moonlight-android");
+        // 隐藏入口：连点这段说明 7 次进 DEBUG 面板（普通用户不会误触）
+        notice.setOnClickListener(new View.OnClickListener() {
+            private int taps = 0;
+            private long last = 0L;
+
+            @Override
+            public void onClick(View v) {
+                long now = System.currentTimeMillis();
+                if (now - last > 1500L) taps = 0;
+                last = now;
+                if (++taps < 7) return;
+                taps = 0;
+                Toast.makeText(ResolverActivity.this, "进入 DEBUG 面板", Toast.LENGTH_SHORT).show();
+                startActivity(new Intent(ResolverActivity.this, OcsDebugActivity.class));
+            }
+        });
         root.addView(notice);
 
         setContentView(root);
+
+        // DEBUG 开关打开时，进 App 就开始记录（不用每次手动点）
+        if (OcsDebug.enabled(this) && !OcsDebug.recording()) {
+            OcsDebug.start(this, "app-launch");
+        }
     }
 
     private void onConnect() {

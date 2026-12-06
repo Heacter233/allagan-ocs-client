@@ -113,4 +113,36 @@ public final class Config {
     public static int[][] udpPart(int[][] all) {
         return all == null ? null : new int[][]{all[3], all[4], all[5]};
     }
+
+    // ---------------- P2P 打洞模式 ----------------
+
+    /** 打洞模式：TCP（默认，禁用 UDP 打洞）/ UDP / 自动。 */
+    public static final String P2P_TCP = "tcp";
+    public static final String P2P_UDP = "udp";
+    public static final String P2P_AUTO = "auto";
+
+    public static String normalizeP2p(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase();
+        if ("udp".equals(v)) return P2P_UDP;
+        if ("auto".equals(v) || "both".equals(v)) return P2P_AUTO;
+        return P2P_TCP;
+    }
+
+    /** 当前 P2P 打洞模式；未设置时按 TCP（避免 UDP 流量被运营商判成 PCDN）。 */
+    public static String p2pMode(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences("ocs", Context.MODE_PRIVATE);
+        return normalizeP2p(prefs.getString("p2p_mode", P2P_TCP));
+    }
+
+    public static void setP2pMode(Context ctx, String mode) {
+        SharedPreferences prefs = ctx.getSharedPreferences("ocs", Context.MODE_PRIVATE);
+        prefs.edit().putString("p2p_mode", normalizeP2p(mode)).apply();
+    }
+
+    public static String describeP2p(String mode) {
+        String v = normalizeP2p(mode);
+        if (P2P_UDP.equals(v)) return "UDP 打洞（兼容旧行为）";
+        if (P2P_AUTO.equals(v)) return "自动（TCP + UDP 都允许）";
+        return "TCP 打洞（禁用 UDP 打洞）";
+    }
 }

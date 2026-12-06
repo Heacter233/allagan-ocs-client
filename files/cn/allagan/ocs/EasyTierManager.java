@@ -337,6 +337,7 @@ public final class EasyTierManager {
             seenServiceError = readServiceError();
         }
         Log.w(TAG, text);
+        OcsDebug.event("ET", "start 失败 code=" + code + " · " + text);
         return code;
     }
 

@@ -58,6 +58,11 @@ public class CardsActivity extends Activity {
         setContentView(buildUi());
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection, BIND_AUTO_CREATE);
         renderCards();
+
+        // DEBUG 开关打开时，进 App 就开始记录
+        if (OcsDebug.enabled(this) && !OcsDebug.recording()) {
+            OcsDebug.start(this, "app-launch");
+        }
     }
 
     @Override
@@ -77,6 +82,22 @@ public class CardsActivity extends Activity {
         title.setTextColor(Color.parseColor("#EAF4FF"));
         title.setTextSize(20);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
+        // 隐藏入口：连点标题 7 次进 DEBUG 面板（首屏就是电脑卡片，不再挡一道解析页）
+        title.setOnClickListener(new View.OnClickListener() {
+            private int taps = 0;
+            private long last = 0L;
+
+            @Override
+            public void onClick(View v) {
+                long now = System.currentTimeMillis();
+                if (now - last > 1500L) taps = 0;
+                last = now;
+                if (++taps < 7) return;
+                taps = 0;
+                Toast.makeText(CardsActivity.this, "进入 DEBUG 面板", Toast.LENGTH_SHORT).show();
+                startActivity(new Intent(CardsActivity.this, OcsDebugActivity.class));
+            }
+        });
         root.addView(title);
 
         TextView notice = new TextView(this);

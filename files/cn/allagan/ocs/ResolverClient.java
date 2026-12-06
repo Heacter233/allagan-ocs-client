@@ -58,6 +58,7 @@ public final class ResolverClient {
     private ResolverClient() {}
 
     public static Address resolve(String endpoint, String code, String publicKeyBase64) throws Exception {
+        long t0 = System.currentTimeMillis();
         URL url = new URL(endpoint);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("POST");
@@ -70,7 +71,10 @@ public final class ResolverClient {
         try (OutputStream out = conn.getOutputStream()) { out.write(body); }
 
         int status = conn.getResponseCode();
-        if (status != 200) throw new Exception("地址服务返回 HTTP " + status);
+        if (status != 200) {
+            OcsDebug.event("RESOLVE", "POST " + endpoint + " code=" + code + " → HTTP " + status);
+            throw new Exception("地址服务返回 HTTP " + status);
+        }
 
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -84,7 +88,10 @@ public final class ResolverClient {
         long ts = json.optLong("ts", 0);
         String sig = json.optString("sig", "");
 
-        if (Math.abs(System.currentTimeMillis() / 1000 - ts) > 300) throw new Exception("响应已过期");
+        if (Math.abs(System.currentTimeMillis() / 1000 - ts) > 300) {
+            OcsDebug.event("RESOLVE", "响应已过期 ts=" + ts);
+            throw new Exception("响应已过期");
+        }
         if (publicKeyBase64 != null && !publicKeyBase64.isEmpty() && !verify(publicKeyBase64, code + "|" + host + "|" + port + "|" + ts, sig)) {
             throw new Exception("响应签名校验失败（可能被篡改）");
         }
@@ -124,8 +131,13 @@ public final class ResolverClient {
             netName = net.optString("name", "");
             netSecret = net.optString("secret", "");
         }
-        return new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost,
+        Address resolved = new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost,
                 json.optString("tunnel_ip", ""), netName, netSecret);
+        OcsDebug.event("RESOLVE", "POST " + endpoint + " → host=" + host + ":" + port
+                + " tunnel=" + resolved.tunnelProto + "/" + resolved.tunnelLatMs + "ms/" + resolved.tunnelLoss
+                + " cost=" + resolved.tunnelCost + " v6=" + v6.size() + " net=" + (netName.isEmpty() ? "无" : "有")
+                + " · " + (System.currentTimeMillis() - t0) + "ms");
+        return resolved;
     }
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {

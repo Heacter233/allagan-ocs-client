@@ -124,6 +124,12 @@ public class EasyTierVpnService extends VpnService {
                 return;
             }
 
+            // DEBUG 模式：先把内核日志接到当前会话文件
+            if (OcsDebug.recording()) {
+                boolean ok = EasyTierNative.logToFile(OcsDebug.lastFilePath(getApplicationContext()));
+                OcsDebug.event("ET", "内核日志落文件：" + (ok ? "已接上" : "不可用"));
+            }
+
             // 2. 建 TUN：只配置地址/路由/MTU，不设 DNS、不限制应用。
             ParcelFileDescriptor pfd;
             try {
@@ -143,10 +149,11 @@ public class EasyTierVpnService extends VpnService {
                 return;
             }
 
-            // 3. 发起内核。
+            // 3. 发起内核（带 P2P 打洞模式：默认 TCP，禁用 UDP 打洞）
             int rc;
             try {
-                rc = EasyTierNative.nativeStart(network, secret, peers, ipv4);
+                rc = EasyTierNative.start(network, secret, peers, ipv4,
+                        Config.p2pMode(getApplicationContext()));
             } catch (Throwable t) {
                 closeQuietly(pfd);
                 fail("启动 EasyTier 内核异常：" + describe(t));
@@ -182,6 +189,8 @@ public class EasyTierVpnService extends VpnService {
             running = true;
             notifyManagerStarted();
             Log.i(TAG, "EasyTier 隧道已建立");
+            OcsDebug.event("ET", "隧道已建立 · ipv4=" + ipv4 + " · peers=" + peers
+                    + " · mode=" + Config.describeP2p(Config.p2pMode(getApplicationContext())));
         }
     }
 
@@ -315,6 +324,7 @@ public class EasyTierVpnService extends VpnService {
     private void fail(String message) {
         lastError = message;
         Log.w(TAG, message);
+        OcsDebug.event("ET", "隧道失败 · " + message);
         notifyManagerError(message);
         stopSelf();
     }

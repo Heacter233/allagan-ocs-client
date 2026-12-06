@@ -82,8 +82,10 @@ public final class LoopbackProxy {
             Route existing = routes.get(localIp);
             if (existing != null && existing.host.equals(host)
                     && samePairs(existing.tcp, tcpTarget) && samePairs(existing.udp, udpTarget)) {
+                OcsDebug.event("PROXY", "复用已有路由 " + localIp + "（未重建）");
                 return localIp;
             }
+            OcsDebug.event("PROXY", "端口表变化，重建路由 " + localIp);
             stopRoute(localIp);
         }
 
@@ -144,6 +146,7 @@ public final class LoopbackProxy {
         }
 
         routes.put(localIp, route);
+        OcsDebug.event("PROXY", "路由就绪 " + localIp + " → " + host + " · TCP " + route.tcp.length + " 条 · UDP " + route.udp.length + " 条");
         return localIp;
     }
 
@@ -230,12 +233,30 @@ public final class LoopbackProxy {
 
             final Socket a = in;
             final Socket b = out;
-            Thread up = new Thread(() -> copy(a, b), "ocs-up");
-            Thread down = new Thread(() -> copy(b, a), "ocs-down");
+            final java.util.concurrent.atomic.AtomicLong upBytes = new java.util.concurrent.atomic.AtomicLong();
+            final java.util.concurrent.atomic.AtomicLong downBytes = new java.util.concurrent.atomic.AtomicLong();
+            OcsDebug.event("PROXY", "新建 TCP 会话 → " + host + ":" + remotePort);
+            Thread up = new Thread(() -> copy(a, b, upBytes), "ocs-up");
+            Thread down = new Thread(() -> copy(b, a, downBytes), "ocs-down");
             up.setDaemon(true);
             down.setDaemon(true);
             up.start();
             down.start();
+            if (OcsDebug.recording()) {
+                Thread meter = new Thread(() -> {
+                    long lastUp = 0, lastDown = 0;
+                    while (running && !a.isClosed() && !b.isClosed()) {
+                        try { Thread.sleep(5000L); } catch (InterruptedException e) { return; }
+                        long cu = upBytes.get(), cd = downBytes.get();
+                        OcsDebug.event("PROXY", "TCP " + host + ":" + remotePort
+                                + " ↑" + OcsDebug.human(cu - lastUp) + "/5s ↓" + OcsDebug.human(cd - lastDown) + "/5s");
+                        lastUp = cu;
+                        lastDown = cd;
+                    }
+                }, "ocs-meter");
+                meter.setDaemon(true);
+                meter.start();
+            }
         } catch (Exception e) {
             closeQuietly(in);
             closeQuietly(out);
@@ -243,12 +264,17 @@ public final class LoopbackProxy {
     }
 
     private static void copy(Socket from, Socket to) {
+        copy(from, to, null);
+    }
+
+    private static void copy(Socket from, Socket to, java.util.concurrent.atomic.AtomicLong counter) {
         byte[] buf = new byte[32 * 1024];
         try (InputStream is = from.getInputStream(); OutputStream os = to.getOutputStream()) {
             int n;
             while ((n = is.read(buf)) >= 0) {
                 os.write(buf, 0, n);
                 os.flush();
+                if (counter != null) counter.addAndGet(n);
             }
         } catch (Exception ignored) {
         } finally {

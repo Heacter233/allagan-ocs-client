@@ -91,19 +91,19 @@ public class DeviceActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#040A14"));
+        root.setBackgroundColor(Color.parseColor("#070A11"));
         root.setPadding(dp(16), dp(16), dp(16), dp(16));
 
         TextView back = new TextView(this);
         back.setText("‹ 返回");
-        back.setTextColor(Color.parseColor("#63B4FF"));
+        back.setTextColor(Color.parseColor("#ECD9A3"));
         back.setTextSize(14);
         back.setOnClickListener(v -> finish());
         root.addView(back);
 
         TextView title = new TextView(this);
         title.setText(card.name == null || card.name.isEmpty() ? card.code : card.name);
-        title.setTextColor(Color.parseColor("#EAF4FF"));
+        title.setTextColor(Color.parseColor("#DFE7F4"));
         title.setTextSize(22);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setPadding(0, dp(10), 0, dp(2));
@@ -111,7 +111,7 @@ public class DeviceActivity extends Activity {
 
         TextView sub = new TextView(this);
         sub.setText("用户码 " + card.code);
-        sub.setTextColor(Color.parseColor("#9DB6CF"));
+        sub.setTextColor(Color.parseColor("#B3C0D3"));
         sub.setTextSize(12);
         root.addView(sub);
 
@@ -120,9 +120,9 @@ public class DeviceActivity extends Activity {
         panel.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#12263D"), Color.parseColor("#0C1B2E")});
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), Color.parseColor("#402F8BFF"));
+                new int[]{Color.parseColor("#111A2B"), Color.parseColor("#0D1421")});
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(dp(1), Color.parseColor("#1E2A3C"));
         panel.setBackground(bg);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -139,14 +139,14 @@ public class DeviceActivity extends Activity {
 
         probeButton = new TextView(this);
         probeButton.setText("检测直连");
-        probeButton.setTextColor(Color.parseColor("#63B4FF"));
+        probeButton.setTextColor(Color.parseColor("#ECD9A3"));
         probeButton.setTextSize(12);
         probeButton.setPadding(0, dp(10), 0, 0);
         probeButton.setOnClickListener(v -> startProbe());
 
         TextView buttonReport = new TextView(this);
         buttonReport.setText("测试会话上报");
-        buttonReport.setTextColor(Color.parseColor("#9DB6CF"));
+        buttonReport.setTextColor(Color.parseColor("#B3C0D3"));
         buttonReport.setTextSize(12);
         buttonReport.setPadding(0, dp(8), 0, 0);
         buttonReport.setOnClickListener(v -> {
@@ -181,9 +181,9 @@ public class DeviceActivity extends Activity {
         FrameLayout connect = new FrameLayout(this);
         GradientDrawable cbg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#1B3B63"), Color.parseColor("#0E2440")});
+                new int[]{Color.parseColor("#1E2A3C"), Color.parseColor("#111A2B")});
         cbg.setCornerRadius(dp(22));
-        cbg.setStroke(dp(1), Color.parseColor("#5C2F8BFF"));
+        cbg.setStroke(dp(1), Color.parseColor("#4A586F"));
         connect.setBackground(cbg);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(150), dp(150));
         clp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -194,7 +194,7 @@ public class DeviceActivity extends Activity {
         TextView connectText = new TextView(this);
         connectLabel = connectText;
         connectText.setText("连接");
-        connectText.setTextColor(Color.parseColor("#EAF4FF"));
+        connectText.setTextColor(Color.parseColor("#DFE7F4"));
         connectText.setTextSize(20);
         connectText.setTypeface(null, android.graphics.Typeface.BOLD);
         connectText.setGravity(Gravity.CENTER);
@@ -205,7 +205,7 @@ public class DeviceActivity extends Activity {
 
         hint = new TextView(this);
         hint.setText("首次连接需要在电脑上输入配对 PIN；配对后可直接进入应用列表。");
-        hint.setTextColor(Color.parseColor("#9DB6CF"));
+        hint.setTextColor(Color.parseColor("#B3C0D3"));
         hint.setTextSize(11);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(14), 0, 0);
@@ -221,14 +221,14 @@ public class DeviceActivity extends Activity {
 
         TextView k = new TextView(this);
         k.setText(label);
-        k.setTextColor(Color.parseColor("#9DB6CF"));
+        k.setTextColor(Color.parseColor("#B3C0D3"));
         k.setTextSize(12);
         k.setWidth(dp(88));
         row.addView(k);
 
         TextView v = new TextView(this);
         v.setText("—");
-        v.setTextColor(Color.parseColor("#EAF4FF"));
+        v.setTextColor(Color.parseColor("#DFE7F4"));
         v.setTextSize(13);
         row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -317,10 +317,10 @@ public class DeviceActivity extends Activity {
             boolean on = e.getKey().equals(key);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(12));
-            bg.setColor(Color.parseColor(on ? "#2F8BFF" : "#12263D"));
-            bg.setStroke(dp(1), Color.parseColor(on ? "#7CC4FF" : "#332F8BFF"));
+            bg.setColor(Color.parseColor(on ? "#C8A558" : "#111A2B"));
+            bg.setStroke(dp(1), Color.parseColor(on ? "#E0B96A" : "#2A3446"));
             e.getValue().setBackground(bg);
-            e.getValue().setTextColor(Color.parseColor(on ? "#061326" : "#9DB6CF"));
+            e.getValue().setTextColor(Color.parseColor(on ? "#070A11" : "#B3C0D3"));
         }
         if (typeValue != null) {
             if ("auto".equals(key)) typeValue.setText("自动（IPv6 优先）");

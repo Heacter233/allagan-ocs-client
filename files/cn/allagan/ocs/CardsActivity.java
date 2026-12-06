@@ -74,12 +74,12 @@ public class CardsActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#040A14"));
+        root.setBackgroundColor(Color.parseColor("#070A11"));
         root.setPadding(dp(16), dp(18), dp(16), dp(16));
 
         TextView title = new TextView(this);
         title.setText("亚拉戈远程控制终端");
-        title.setTextColor(Color.parseColor("#EAF4FF"));
+        title.setTextColor(Color.parseColor("#DFE7F4"));
         title.setTextSize(20);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         // 隐藏入口：连点标题 7 次进 DEBUG 面板（首屏就是电脑卡片，不再挡一道解析页）
@@ -102,7 +102,7 @@ public class CardsActivity extends Activity {
 
         TextView notice = new TextView(this);
         notice.setText("基于 Moonlight 开源项目（GPL-3.0）");
-        notice.setTextColor(Color.parseColor("#63B4FF"));
+        notice.setTextColor(Color.parseColor("#ECD9A3"));
         notice.setTextSize(10);
         root.addView(notice);
 
@@ -119,16 +119,23 @@ public class CardsActivity extends Activity {
 
         empty = new TextView(this);
         empty.setText("还没有电脑。点下面的「添加电脑」输入用户码。");
-        empty.setTextColor(Color.parseColor("#9DB6CF"));
+        empty.setTextColor(Color.parseColor("#B3C0D3"));
         empty.setTextSize(13);
         empty.setPadding(0, dp(20), 0, 0);
         list.addView(empty);
 
-        Button add = new Button(this);
-        add.setText("添加电脑（输入用户码）");
-        add.setAllCaps(false);
+        TextView add = new TextView(this);
+        add.setText("＋  添加电脑（输入用户码）");
+        add.setTextSize(14.5f);
+        add.setGravity(android.view.Gravity.CENTER);
+        add.setTextColor(Color.parseColor("#ECD9A3"));
+        GradientDrawable addBg = new GradientDrawable();
+        addBg.setColor(Color.parseColor("#141C2B"));
+        addBg.setCornerRadius(dp(12));
+        addBg.setStroke(dp(1), Color.parseColor("#C8A558"));
+        add.setBackground(addBg);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
         ap.topMargin = dp(12);
         add.setLayoutParams(ap);
         add.setOnClickListener(v -> startActivity(new Intent(this, ResolverActivity.class)));
@@ -136,7 +143,7 @@ public class CardsActivity extends Activity {
 
         TextView tip = new TextView(this);
         tip.setText("长按卡片可删除。每张卡对应一个用户码。");
-        tip.setTextColor(Color.parseColor("#9DB6CF"));
+        tip.setTextColor(Color.parseColor("#B3C0D3"));
         tip.setTextSize(11);
         tip.setPadding(0, dp(8), 0, 0);
         root.addView(tip);
@@ -163,9 +170,9 @@ public class CardsActivity extends Activity {
 
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#12263D"), Color.parseColor("#0C1B2E")});
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), Color.parseColor("#402F8BFF"));
+                new int[]{Color.parseColor("#111A2B"), Color.parseColor("#0D1421")});
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(dp(1), Color.parseColor("#1E2A3C"));
         box.setBackground(bg);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -175,24 +182,36 @@ public class CardsActivity extends Activity {
 
         TextView name = new TextView(this);
         name.setText(card.name == null || card.name.isEmpty() ? card.code : card.name);
-        name.setTextColor(Color.parseColor("#EAF4FF"));
+        name.setTextColor(Color.parseColor("#DFE7F4"));
         name.setTextSize(16);
         name.setTypeface(null, android.graphics.Typeface.BOLD);
         box.addView(name);
 
         TextView sub = new TextView(this);
         sub.setText("用户码 " + card.code + " · " + card.host);
-        sub.setTextColor(Color.parseColor("#9DB6CF"));
+        sub.setTextColor(Color.parseColor("#B3C0D3"));
         sub.setTextSize(12);
         sub.setPadding(0, dp(4), 0, 0);
         box.addView(sub);
 
-        TextView go = new TextView(this);
-        go.setText("点击进入");
-        go.setTextColor(Color.parseColor("#63B4FF"));
-        go.setTextSize(12);
-        go.setPadding(0, dp(8), 0, 0);
-        box.addView(go);
+        // 主操作：实心薄荷绿按钮（触控 46dp，黑底上最跳）
+        TextView act = new TextView(this);
+        act.setText("连接");
+        act.setTextSize(14.5f);
+        act.setGravity(android.view.Gravity.CENTER);
+        act.setTextColor(Color.parseColor("#ECD9A3"));
+        act.setTypeface(null, android.graphics.Typeface.BOLD);
+        GradientDrawable actBg = new GradientDrawable();
+        actBg.setColor(Color.parseColor("#141C2B"));
+        actBg.setCornerRadius(dp(12));
+        actBg.setStroke(dp(1), Color.parseColor("#C8A558"));
+        act.setBackground(actBg);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        actLp.topMargin = dp(14);
+        act.setLayoutParams(actLp);
+        act.setOnClickListener(v -> openCard(card));
+        box.addView(act);
 
         box.setOnClickListener(v -> openCard(card));
         box.setOnLongClickListener(v -> {

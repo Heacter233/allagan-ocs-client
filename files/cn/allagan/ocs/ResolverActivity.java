@@ -64,18 +64,18 @@ public class ResolverActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(24), dp(48), dp(24), dp(24));
-        root.setBackgroundColor(Color.parseColor("#F3F5F9"));
+        root.setBackgroundColor(Color.parseColor("#DFE7F4"));
 
         TextView title = new TextView(this);
         title.setText("亚拉戈远程控制终端");
         title.setTextSize(22);
-        title.setTextColor(Color.parseColor("#0F172A"));
+        title.setTextColor(Color.parseColor("#0D1421"));
         root.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("输入电脑上显示的用户码（8 位）");
         sub.setTextSize(13);
-        sub.setTextColor(Color.parseColor("#64748B"));
+        sub.setTextColor(Color.parseColor("#5F7089"));
         sub.setPadding(0, dp(6), 0, dp(18));
         root.addView(sub);
 
@@ -101,13 +101,13 @@ public class ResolverActivity extends Activity {
 
         status = new TextView(this);
         status.setTextSize(12);
-        status.setTextColor(Color.parseColor("#DC2626"));
+        status.setTextColor(Color.parseColor("#C96354"));
         status.setPadding(0, dp(12), 0, 0);
         root.addView(status);
 
         TextView notice = new TextView(this);
         notice.setTextSize(11);
-        notice.setTextColor(Color.parseColor("#94A3B8"));
+        notice.setTextColor(Color.parseColor("#8494AB"));
         notice.setPadding(0, dp(16), 0, 0);
         notice.setText("基于 Moonlight / 阿西西 修改 · GPL-3.0 · 非官方版本\n"
                 + "上游源码：github.com/Axixi2233/moonlight-android");

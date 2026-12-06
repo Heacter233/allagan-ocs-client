@@ -12,7 +12,7 @@ import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
+import android.util.Base64;
 
 /**
  * 向地址服务换地址，并强制验签。
@@ -130,13 +130,13 @@ public final class ResolverClient {
 
     private static boolean verify(String publicKeyBase64, String message, String signatureBase64) {
         try {
-            byte[] keyBytes = Base64.getDecoder().decode(publicKeyBase64);
+            byte[] keyBytes = Base64.decode(publicKeyBase64, Base64.DEFAULT);
             PublicKey key = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(keyBytes));
 
             Signature verifier = Signature.getInstance("SHA256withECDSA");
             verifier.initVerify(key);
             verifier.update(message.getBytes(StandardCharsets.UTF_8));
-            return verifier.verify(Base64.getDecoder().decode(signatureBase64));
+            return verifier.verify(Base64.decode(signatureBase64, Base64.DEFAULT));
         } catch (Exception e) {
             return false;
         }

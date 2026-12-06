@@ -79,7 +79,11 @@ public final class OcsCard {
                 return card;
             }
         }
-        if (card.localIp == null || card.localIp.isEmpty()) card.localIp = LoopbackProxy.nextLocalIp();
+        if (card.localIp == null || card.localIp.isEmpty()) {
+            java.util.Set<String> taken = new java.util.HashSet<>();
+            for (OcsCard c : cards) if (!c.code.equalsIgnoreCase(card.code) && c.localIp != null) taken.add(c.localIp);
+            card.localIp = LoopbackProxy.nextLocalIp(taken);
+        }
         cards.add(card);
         save(ctx, cards);
         return card;
@@ -87,7 +91,11 @@ public final class OcsCard {
 
     public static void remove(Context ctx, String code) {
         List<OcsCard> cards = load(ctx);
-        cards.removeIf(c -> c.code.equalsIgnoreCase(code));
+        // removeIf 是 API 24；minSdk 21 上会 NoSuchMethodError
+        java.util.Iterator<OcsCard> it = cards.iterator();
+        while (it.hasNext()) {
+            if (it.next().code.equalsIgnoreCase(code)) it.remove();
+        }
         save(ctx, cards);
     }
 }

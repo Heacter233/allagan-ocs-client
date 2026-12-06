@@ -54,9 +54,16 @@ public final class LoopbackProxy {
 
     /** 选一个尚未占用的 127.0.0.N。 */
     public static synchronized String nextLocalIp() {
+        return nextLocalIp(null);
+    }
+
+    /** 选一个既不在活跃路由、也不在 taken（已建卡片）里的地址。 */
+    public static synchronized String nextLocalIp(java.util.Set<String> taken) {
         for (int i = 2; i < 250; i++) {
             String ip = "127.0.0." + i;
-            if (!INSTANCE.routes.containsKey(ip)) return ip;
+            if (INSTANCE.routes.containsKey(ip)) continue;
+            if (taken != null && taken.contains(ip)) continue;
+            return ip;
         }
         return FIRST_HOST;
     }
@@ -70,8 +77,13 @@ public final class LoopbackProxy {
         int[][] tcpTarget = (tcpPairs == null || tcpPairs.length == 0) ? DEFAULT_TCP : tcpPairs;
         int[][] udpTarget = (udpPairs == null || udpPairs.length == 0) ? DEFAULT_UDP : udpPairs;
 
-        // 每次都重建：端口表可能变（服务端重新分配），旧路由必须丢弃
+        // 幂等：同一地址、同一目标、同一端口表时直接复用（重建会打断正在跑的 UDP 流）
         if (routes.containsKey(localIp)) {
+            Route existing = routes.get(localIp);
+            if (existing != null && existing.host.equals(host)
+                    && samePairs(existing.tcp, tcpTarget) && samePairs(existing.udp, udpTarget)) {
+                return localIp;
+            }
             stopRoute(localIp);
         }
 
@@ -98,7 +110,7 @@ public final class LoopbackProxy {
                 ss.bind(new InetSocketAddress(local, localPort));
             } catch (Exception e) {
                 ss.close();
-                stopRoute(localIp);
+                cleanup(route);
                 throw new IllegalStateException("本地 TCP 端口 " + localPort + " 绑定失败");
             }
             route.tcpServers.add(ss);
@@ -120,7 +132,7 @@ public final class LoopbackProxy {
                 ds.bind(new InetSocketAddress(local, localPort));
             } catch (Exception e) {
                 ds.close();
-                stopRoute(localIp);
+                cleanup(route);
                 throw new IllegalStateException("本地 UDP 端口 " + localPort + " 绑定失败");
             }
             route.udpServers.add(ds);
@@ -133,6 +145,23 @@ public final class LoopbackProxy {
 
         routes.put(localIp, route);
         return localIp;
+    }
+
+    private static boolean samePairs(int[][] a, int[][] b) {
+        if (a == null || b == null) return a == b;
+        if (a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) {
+            if (a[i].length != b[i].length) return false;
+            for (int j = 0; j < a[i].length; j++) if (a[i][j] != b[i][j]) return false;
+        }
+        return true;
+    }
+
+    private static void cleanup(Route route) {
+        for (ServerSocket ss : route.tcpServers) { try { ss.close(); } catch (Exception ignored) { } }
+        for (DatagramSocket ds : route.udpServers) { try { ds.close(); } catch (Exception ignored) { } }
+        route.tcpServers.clear();
+        route.udpServers.clear();
     }
 
     public synchronized void stopRoute(String localIp) {

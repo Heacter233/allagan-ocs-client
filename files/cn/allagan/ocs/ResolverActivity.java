@@ -41,6 +41,7 @@ public class ResolverActivity extends Activity {
     }
 
     private void showFatal(String message) {
+        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
         status.setText(message);
         new android.app.AlertDialog.Builder(this)
                 .setTitle("无法连接")

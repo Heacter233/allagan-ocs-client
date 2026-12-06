@@ -28,3 +28,8 @@
 ## 联系方式
 
 项目主仓库：https://github.com/Heacter233/ocs-stream
+
+## 随包分发的第三方二进制
+
+- `libocs_easytier_jni.so`（arm64-v8a）：由本仓库 `ocs-stream/src/Ocs.EasyTierJni` 基于 EasyTier v2.6.4 构建，许可遵循上游 [EasyTier](https://github.com/EasyTier/EasyTier) 的 LICENSE；对应源码见该仓库与 `ocs-stream` 的 JNI crate。
+- `libtailcat.so`：BSD-3-Clause，版权 Tailscale Inc，许可见 `assets/licenses/Tailcat/LICENSE`。

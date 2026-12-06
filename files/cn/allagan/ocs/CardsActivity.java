@@ -382,4 +382,10 @@ public class CardsActivity extends Activity {
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
+
+    @Override
+    protected void onDestroy() {
+        try { unbindService(serviceConnection); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
 }

@@ -160,6 +160,19 @@ public class CardsActivity extends Activity {
                 .getDefaultSharedPreferences(this).edit().putBoolean("ocs_ff14_layout", on).apply());
         root.addView(ff14);
 
+        android.widget.TextView checkUpd = new android.widget.TextView(this);
+        checkUpd.setText("检查更新");
+        checkUpd.setTextColor(Color.parseColor("#C8A558"));
+        checkUpd.setTextSize(12);
+        checkUpd.setPadding(0, dp(10), 0, dp(4));
+        checkUpd.setOnClickListener(v -> AppUpdater.checkAndInstall(this, new AppUpdater.Callback() {
+            @Override public void onProgress(String message) { }
+            @Override public void onResult(boolean ok, String message) {
+                runOnUiThread(() -> android.widget.Toast.makeText(CardsActivity.this, message, android.widget.Toast.LENGTH_SHORT).show());
+            }
+        }));
+        root.addView(checkUpd);
+
         return root;
     }
 

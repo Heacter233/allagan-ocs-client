@@ -180,18 +180,6 @@ public class MagicCircleView extends View {
             float y2 = cy + (float) Math.sin(ang) * (ri + dp(3));
             c.drawLine(x1, y1, x2, y2, ringPaint);
         }
-
-        // 中心：菱形符文（不对称偏移一点，避免过于工整）
-        float d = r * 0.16f;
-        rune.reset();
-        rune.moveTo(cx, cy - d * 1.25f);
-        rune.lineTo(cx + d * 0.86f, cy - d * 0.1f);
-        rune.lineTo(cx + d * 0.2f, cy + d * 1.1f);
-        rune.lineTo(cx - d * 0.9f, cy + d * 0.25f);
-        rune.close();
-        runePaint.setColor(GOLD_HI);
-        runePaint.setAlpha((int) (235 * alphaMul));
-        c.drawPath(rune, runePaint);
     }
 
     private float dp(float v) { return v * getResources().getDisplayMetrics().density; }

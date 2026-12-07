@@ -227,6 +227,18 @@ public class DeviceActivity extends Activity {
         hint.setPadding(0, dp(14), 0, 0);
         root.addView(hint);
 
+        // FF14 混合布局开关（写入虚拟控制器的默认 SharedPreferences）
+        android.widget.CheckBox ff14 = new android.widget.CheckBox(this);
+        ff14.setText("FF14 混合布局（双摇杆 + 功能键）");
+        ff14.setTextColor(Color.parseColor("#B3C0D3"));
+        ff14.setTextSize(12);
+        ff14.setPadding(0, dp(18), 0, 0);
+        ff14.setChecked(android.preference.PreferenceManager
+                .getDefaultSharedPreferences(this).getBoolean("ocs_ff14_layout", false));
+        ff14.setOnCheckedChangeListener((b, on) -> android.preference.PreferenceManager
+                .getDefaultSharedPreferences(this).edit().putBoolean("ocs_ff14_layout", on).apply());
+        root.addView(ff14);
+
         return root;
     }
 

@@ -12,7 +12,15 @@
 
 ## 本仓库的修改
 
-只修改了 **登录/连接入口界面** 与 **地址解析**（见 `docs/CHANGES.md`），串流协议与内核未改动。
+在 **登录/连接入口界面**、**地址解析**之外，另新增了以下改动（串流协议与内核未改动）：
+
+- OCS 解析壳：`ResolverActivity` / `DeviceActivity` / `CardsActivity`（自动登录、中继解析、设备页）
+- **FF14 混合按键布局**：`Ff14OverlayView`、`assets/config/config_ff14.txt`（键盘摇杆 + 功能键 + 小键盘映射）
+- **在线更新**：`AppUpdater`（签名清单校验 + 整包下载 + 系统安装器）
+- 魔法阵连接按钮：`MagicCircleView`
+- 换 `applicationId` 为 `cn.allagan.ocs`、使用自有签名
+
+当前版本：**0.1.49（versionCode 507）**
 
 修改部分同样以 **GPL-3.0** 发布，版权归 Allagan-ocs-stream 贡献者。
 

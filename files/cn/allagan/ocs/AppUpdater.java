@@ -124,9 +124,47 @@ public final class AppUpdater {
         Signature s = Signature.getInstance("SHA256withECDSA");
         s.initVerify(key);
         s.update(payload);
-        if (!s.verify(sig)) throw new SecurityException("清单签名校验失败（可能被篡改）");
+        // 服务端清单由 .NET 的 ECDsa.SignData 签，默认输出 IEEE P1363（r‖s 各 32 字节，共 64）；
+        // Java 的 SHA256withECDSA 只认 DER。不做这一步，验签永远失败（真机上就是
+        // "清单签名校验失败（可能被篡改）"，其实清单是好的）。
+        if (!s.verify(p1363ToDer(sig))) throw new SecurityException("清单签名校验失败（可能被篡改）");
 
         return new JSONObject(new String(payload, StandardCharsets.UTF_8));
+    }
+
+    /** IEEE P1363 (r‖s) → ASN.1 DER；已经是 DER 或长度不是 64 就原样返回。 */
+    private static byte[] p1363ToDer(byte[] sig) {
+        if (sig == null || sig.length != 64) return sig;
+        byte[] r = derInteger(java.util.Arrays.copyOfRange(sig, 0, 32));
+        byte[] s = derInteger(java.util.Arrays.copyOfRange(sig, 32, 64));
+        int len = 2 + r.length + 2 + s.length;
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        out.write(0x30);
+        if (len < 0x80) {
+            out.write(len);
+        } else {
+            out.write(0x81);
+            out.write(len);
+        }
+        out.write(0x02);
+        out.write(r.length);
+        out.write(r, 0, r.length);
+        out.write(0x02);
+        out.write(s.length);
+        out.write(s, 0, s.length);
+        return out.toByteArray();
+    }
+
+    private static byte[] derInteger(byte[] raw) {
+        int i = 0;
+        while (i < raw.length - 1 && raw[i] == 0) i++;          // 去掉无意义的前导 0
+        byte[] v = java.util.Arrays.copyOfRange(raw, i, raw.length);
+        if ((v[0] & 0x80) != 0) {                                // 最高位是 1 → 补 0x00，否则会被当成负数
+            byte[] v2 = new byte[v.length + 1];
+            System.arraycopy(v, 0, v2, 1, v.length);
+            return v2;
+        }
+        return v;
     }
 
     // ---------------- 下载 ----------------

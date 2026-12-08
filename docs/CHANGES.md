@@ -41,3 +41,15 @@
 | `EasyTierVpnService.java` | VpnService 宿主（当前 P2P 走端口转发，未启用 VPN 路线） |
 | `libocs_easytier_jni.so` | EasyTier JNI 库（Apache-2.0/MIT 系，见上游 EasyTier 仓库 LICENSE） |
 | 上游修改 | `Game.java`（会话上报两处 hook）、`PcView.java`（EXTRA_HOST）、`AddComputerManually.java`（地址预填）、`AndroidManifest.xml`（组件/权限）、`app/build.gradle`（applicationId/BuildConfig） |
+
+## 2026-12-08 · 局域网 mDNS 探测 + 候选竞速（v0.1.50 / 508）
+
+| 文件 | 改动 |
+|---|---|
+| 新增 `cn/allagan/ocs/LanDiscovery.java` | 用系统 `NsdManager` 查 `_nvstream._tcp`（Moonlight/Sunshine 实际广播的服务类型，另外兼容查 `_moonlight._tcp`），拿到局域网 IP:端口；只回调一次，异常也回空列表 |
+| 新增 `cn/allagan/ocs/Reach.java` | 候选地址竞速：局域网候选立刻起探，其余 250ms 后并行，**首个 TCP 47989 连通即采用**；失败区分「拒绝连接（服务没起）」与「超时（网络不通）」 |
+| `cn/allagan/ocs/ResolverClient.java` | 解析服务端新增的 `candidates[]`（kind/host/port/priority）；老服务端没有该字段时按 `host/port/method` 兜底 |
+| `cn/allagan/ocs/ResolverActivity.java` | 连接流程改为：mDNS 与地址解析并行 → 候选竞速 → 全失败后等 mDNS 结果再竞速一次；失败提示带每次探测的结果 |
+
+设计取舍：mDNS **只在其它地址全失败后才采用**。因为 mDNS 只能证明「这个局域网里有一台串流电脑」，
+不能证明它就是用户输入的用户码对应的那台；在酒店/宿舍这类公共 WiFi 上，直接连陌生机器会连到别人的电脑。

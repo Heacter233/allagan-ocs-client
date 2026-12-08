@@ -24,8 +24,7 @@ public final class ResolverClient {
 
     public static final class Address {
         public final String host;
-        public final int port;
-        /** 公网端口表（"47984=48503,…"）；空表示用构建期映射。 */
+        public final int port;        /** 公网端口表（"47984=48503,…"）；空表示用构建期映射。 */
         public final String ports;
         /** 运营后台返回的配额信息；没有后台时为 null。 */
         public final String quotaStatus;
@@ -45,13 +44,32 @@ public final class ResolverClient {
         /** EasyTier 网络名/密钥（服务端下发，用于内置 P2P 隧道）。 */
         public final String netName;
         public final String netSecret;
+        /** 竞速清单（服务端 0.4.81+ 返回）；老服务端为空，调用方要退回 host/port。 */
+        public final java.util.List<Candidate> candidates;
         Address(String host, int port, String ports, String quotaStatus, long quotaRemain, long quotaTotal, boolean blocked, String reason,
-                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost, String tunnelIp, String netName, String netSecret) {
+                java.util.List<String> ipv6, String tunnelProto, double tunnelLatMs, String tunnelLoss, String tunnelCost, String tunnelIp, String netName, String netSecret,
+                java.util.List<Candidate> candidates) {
             this.host = host; this.port = port; this.ports = ports;
             this.quotaStatus = quotaStatus; this.quotaRemainBytes = quotaRemain; this.quotaTotalBytes = quotaTotal;
             this.quotaBlocked = blocked; this.quotaReason = reason;
             this.ipv6 = ipv6; this.tunnelProto = tunnelProto; this.tunnelLatMs = tunnelLatMs;
             this.tunnelLoss = tunnelLoss; this.tunnelCost = tunnelCost; this.tunnelIp = tunnelIp; this.netName = netName; this.netSecret = netSecret;
+            this.candidates = candidates;
+        }
+    }
+
+    /** 一个候选地址：kind = lan / public6 / upnp4 / relay（服务端按 priority 降序给）。 */
+    public static final class Candidate {
+        public final String kind;
+        public final String host;
+        public final int port;
+        public final int priority;
+
+        Candidate(String kind, String host, int port, int priority) {
+            this.kind = kind == null ? "" : kind;
+            this.host = host == null ? "" : host;
+            this.port = port > 0 ? port : 47989;
+            this.priority = priority;
         }
     }
 
@@ -131,9 +149,27 @@ public final class ResolverClient {
             netName = net.optString("name", "");
             netSecret = net.optString("secret", "");
         }
+        java.util.List<Candidate> cands = new java.util.ArrayList<>();
+        org.json.JSONArray carr = json.optJSONArray("candidates");
+        if (carr != null) {
+            for (int i = 0; i < carr.length(); i++) {
+                JSONObject c = carr.optJSONObject(i);
+                if (c == null) continue;
+                String ch = c.optString("host", "");
+                if (ch == null || ch.isEmpty()) continue;
+                cands.add(new Candidate(c.optString("kind", ""), ch, c.optInt("port", 47989), c.optInt("priority", 0)));
+            }
+        }
+        // 老服务端没有 candidates：用 host/port/method 兜底，保证行为不变
+        if (cands.isEmpty()) {
+            String legacyKind = json.optString("method", "direct");
+            cands.add(new Candidate(legacyKind, host, port, 40));
+        }
+
         Address resolved = new Address(host, port, json.optString("ports", ""), qs, qr, qt, qb, qreason, v6, tProto, tLat, tLoss, tCost,
-                json.optString("tunnel_ip", ""), netName, netSecret);
+                json.optString("tunnel_ip", ""), netName, netSecret, cands);
         OcsDebug.event("RESOLVE", "POST " + endpoint + " → host=" + host + ":" + port
+                + " 候选=" + cands.size()
                 + " tunnel=" + resolved.tunnelProto + "/" + resolved.tunnelLatMs + "ms/" + resolved.tunnelLoss
                 + " cost=" + resolved.tunnelCost + " v6=" + v6.size() + " net=" + (netName.isEmpty() ? "无" : "有")
                 + " · " + (System.currentTimeMillis() - t0) + "ms");

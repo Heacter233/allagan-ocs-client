@@ -137,6 +137,8 @@ public class ResolverActivity extends Activity {
         }
     }
 
+    private static final int MDNS_TIMEOUT_MS = 1500;
+
     private void onConnect() {
         String code = codeInput.getText().toString().trim().toUpperCase();
         if (code.length() < 6) {
@@ -147,26 +149,87 @@ public class ResolverActivity extends Activity {
         status.setText("正在解析…");
 
         final String endpoint = Config.resolveEndpoint(this);
-        if (endpoint == null) {
-            status.setText("没有可用的地址服务：请在设置里填写，或让构筑者预制");
+        final String publicKey = Config.publicKey();
+        final android.content.Context appCtx = getApplicationContext();
+
+        // mDNS 与地址解析同时开跑：同一 WiFi 时不给服务器拖慢首连（服务器慢/不可达也能连上）
+        final java.util.List<LanDiscovery.Host> mdns = java.util.Collections.synchronizedList(new java.util.ArrayList<LanDiscovery.Host>());
+        final java.util.concurrent.CountDownLatch mdnsDone = new java.util.concurrent.CountDownLatch(1);
+        LanDiscovery.discover(appCtx, MDNS_TIMEOUT_MS, hosts -> {
+            if (hosts != null && !hosts.isEmpty()) mdns.addAll(hosts);
+            mdnsDone.countDown();
+        });
+
+        new Thread(() -> {
+            ResolverClient.Address addr = null;
+            String resolveError = null;
+            if (endpoint == null || endpoint.isEmpty()) {
+                resolveError = "没有配置地址服务";
+            } else {
+                try {
+                    addr = ResolverClient.resolve(endpoint, code, publicKey);
+                } catch (Exception e) {
+                    resolveError = e.getMessage();
+                }
+            }
+
+            // 1) 地址服务给的候选竞速：局域网先跑，其余 250ms 后并行
+            java.util.List<Reach.Cand> cands = new java.util.ArrayList<>();
+            if (addr != null && addr.candidates != null) {
+                for (ResolverClient.Candidate c : addr.candidates) {
+                    cands.add(new Reach.Cand(c.kind, c.host, c.port, c.priority));
+                }
+            }
+            Reach.Result r = cands.isEmpty() ? null : Reach.race(cands, 250, 1500, 4500);
+
+            // 2) 全都不通 → 等 mDNS 结果，同一 WiFi 直接零配置连
+            boolean usedMdns = false;
+            if (r == null || !r.ok()) {
+                try { mdnsDone.await(1200, java.util.concurrent.TimeUnit.MILLISECONDS); }
+                catch (InterruptedException ignored) { }
+                java.util.List<Reach.Cand> lan = new java.util.ArrayList<>();
+                synchronized (mdns) {
+                    for (LanDiscovery.Host h : mdns) lan.add(new Reach.Cand("mdns", h.host, h.port, 95));
+                }
+                if (!lan.isEmpty()) {
+                    usedMdns = true;
+                    r = Reach.race(lan, 0, 1200, 2500);
+                }
+            }
+
+            final ResolverClient.Address fAddr = addr;
+            final String fErr = resolveError;
+            final Reach.Result fResult = r;
+            final boolean fMdns = usedMdns;
+            runOnUiThread(() -> onRaceDone(code, fAddr, fErr, fResult, fMdns));
+        }, "ocs-connect").start();
+    }
+
+    private void onRaceDone(String code, ResolverClient.Address addr, String resolveError, Reach.Result r, boolean usedMdns) {
+        if (addr != null) {
+            lastQuotaStatus = addr.quotaStatus;
+            lastQuotaReason = addr.quotaReason;
+            lastQuotaRemain = addr.quotaRemainBytes;
+            lastQuotaTotal = addr.quotaTotalBytes;
+            lastQuotaBlocked = addr.quotaBlocked;
+        }
+
+        if (r != null && r.ok()) {
+            OcsDebug.event("CONNECT", "采用 " + r.winner.label() + " " + r.winner.host + ":" + r.winner.port
+                    + "（" + r.elapsedMs + "ms" + (usedMdns ? "，mDNS 兜底" : "") + "） · " + r.attemptsText());
+            openPc(r.winner.host, r.winner.port, code, addr != null ? addr.ports : "");
             return;
         }
 
-        new Thread(() -> {
-            try {
-                ResolverClient.Address addr = ResolverClient.resolve(endpoint, code, Config.publicKey());
-                runOnUiThread(() -> {
-                    lastQuotaStatus = addr.quotaStatus;
-                    lastQuotaReason = addr.quotaReason;
-                    lastQuotaRemain = addr.quotaRemainBytes;
-                    lastQuotaTotal = addr.quotaTotalBytes;
-                    lastQuotaBlocked = addr.quotaBlocked;
-                    openPc(addr.host, addr.port, code, addr.ports);
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> status.setText("解析失败：" + e.getMessage()));
-            }
-        }).start();
+        // 失败：把线索拼成能行动的话，别只说"连接失败"
+        StringBuilder sb = new StringBuilder();
+        if (resolveError != null) sb.append("地址服务：").append(resolveError).append('\n');
+        if (r != null && !r.attempts.isEmpty()) sb.append("探测：").append(r.attemptsText()).append('\n');
+        if (usedMdns) sb.append("（已试过同一 WiFi 下的 mDNS 发现）\n");
+        sb.append(r == null ? "没有可用的连接地址。" : r.message());
+        OcsDebug.event("CONNECT", "失败 resolveErr=" + resolveError + " mdns=" + usedMdns + " · "
+                + (r == null ? "无候选" : r.attemptsText()));
+        showFatal(sb.toString());
     }
 
     private void openPc(String host, int port, String code, String ports) {
